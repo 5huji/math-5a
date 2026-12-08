@@ -1,0 +1,8 @@
+{
+  "name": "人教版五上数学 · 全册闭环通关手账",
+  "short_name": "五上数学通关",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F7FC",
+  "theme_color": "#2563EB"
+}

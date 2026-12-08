@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="五上数学通关">
+<title>人教版五年级数学上册 · 全册闭环通关手账</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>📘 人教版五上数学 · 全册闭环通关手账</h1>
+      <p id="topbar-sub">2024审定版 · 7大单元+总复习 ｜ 考前热身 → 一屏一题换卷 → 动画微课 → 80+赢星星</p>
+    </div>
+    <div class="top-right">
+      <button class="unit-switch-pill" id="unit-pill-btn" onclick="openUnitDrawer()">📚 第一单元 · 小数乘法 ▾</button>
+      <button class="star-pill" id="star-pill-btn" onclick="openHonorModal()">⭐ 0 颗星 · 数学萌新</button>
+      <button class="top-btn" id="parent-cfg-btn" onclick="openParentModal()">⚙️ 家长区</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- 教材快速切单元条 -->
+  <section class="unit-strip" id="unit-strip"></section>
+
+  <!-- 三步主流程导航 -->
+  <nav class="stepper" aria-label="学习流程">
+    <button class="step-tab active" id="tab-1" onclick="jumpStage(1)">
+      <span>① 考前热身回顾</span>
+      <small>60秒唤醒核心口诀</small>
+    </button>
+    <button class="step-tab" id="tab-2" onclick="jumpStage(2)">
+      <span>② 单元测试闯关</span>
+      <small>一屏一题 · 可换新卷</small>
+    </button>
+    <button class="step-tab" id="tab-3" onclick="jumpStage(3)">
+      <span>③ 逐点微课通关</span>
+      <small>看3分钟动画+2题修补</small>
+    </button>
+  </nav>
+
+  <!-- ==================== STAGE 1: WARMUP ==================== -->
+  <section class="stage active" id="stage-1"></section>
+
+  <!-- ==================== STAGE 2: ONE-SCREEN EXAM ==================== -->
+  <section class="stage" id="stage-2">
+    <div class="exam-topbar">
+      <div class="exam-meta">
+        <span class="tag blue" id="exam-tier-tag">🌱 基础巩固卷</span>
+        <span class="tag" id="exam-progress-tag">已答 0 / 10</span>
+        <button class="refresh-btn" onclick="startFreshPaper(state.unitId, state.tier)" title="重新抽一套不同数字的10道新题">🔄 换一套新卷</button>
+        <button class="link-btn" onclick="toggleTierSwitch()">切换难度</button>
+      </div>
+      <div class="q-dots" id="q-dots"></div>
+    </div>
+
+    <div class="exam-workspace">
+      <div class="q-pane" id="q-pane"></div>
+      <div class="pad-pane">
+        <div class="pad-head">
+          <div style="font-size:13.5px;font-weight:800;">✏️ 本题专属演草纸</div>
+          <div class="pad-tools">
+            <button class="tool-pill active" id="tool-black" onclick="setPen('black')">🖋️ 黑笔</button>
+            <button class="tool-pill" id="tool-red" onclick="setPen('red')">🔴 辅助线</button>
+            <button class="tool-pill" id="tool-eraser" onclick="setPen('eraser')">🧽 橡皮</button>
+            <button class="tool-pill" onclick="undoActivePad()">↩</button>
+            <button class="tool-pill" onclick="clearActivePad()">🗑️</button>
+          </div>
+        </div>
+        <div class="canvas-wrap"><canvas id="active-pad" class="scratch-canvas"></canvas></div>
+        <div class="pad-foot">
+          <button class="ai-btn" id="ai-solve-btn" onclick="recognizeActivePad()">🤖 AI 识别手写并填答</button>
+          <span class="pad-hint" id="pad-hint-txt">笔迹自动留存，错题时可回看</span>
+        </div>
+        <div class="ai-status" id="ai-status-box"></div>
+      </div>
+    </div>
+
+    <div class="exam-nav">
+      <button class="secondary-btn" id="prev-q-btn" onclick="moveQ(-1)">⬅ 上一题</button>
+      <div class="exam-center-stat" id="exam-center-stat">第 1 / 10 题</div>
+      <div id="next-or-submit-wrap">
+        <button class="primary-btn" onclick="moveQ(1)">下一题 ➡</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== STAGE 3: TARGETED MICRO-LOOP ==================== -->
+  <section class="stage" id="stage-3"></section>
+</main>
+
+<!-- 悬浮紧凑数字小键盘（防遮挡，电容笔友好） -->
+<div class="numpad-dock" id="numpad-dock" aria-hidden="true">
+  <div class="numpad-head">
+    <span id="numpad-target-label">正在填写数字答案</span>
+    <span class="numpad-preview" id="numpad-preview">_</span>
+    <button class="numpad-done" onclick="closeNumpad()">完成 ▾</button>
+  </div>
+  <div class="numpad-keys">
+    <button class="nk" onclick="pressKey('1')">1</button>
+    <button class="nk" onclick="pressKey('2')">2</button>
+    <button class="nk" onclick="pressKey('3')">3</button>
+    <button class="nk fn" onclick="pressKey('back')">⌫</button>
+    <button class="nk" onclick="pressKey('4')">4</button>
+    <button class="nk" onclick="pressKey('5')">5</button>
+    <button class="nk" onclick="pressKey('6')">6</button>
+    <button class="nk fn" onclick="pressKey('clear')">清空</button>
+    <button class="nk" onclick="pressKey('7')">7</button>
+    <button class="nk" onclick="pressKey('8')">8</button>
+    <button class="nk" onclick="pressKey('9')">9</button>
+    <button class="nk ok" onclick="closeNumpad()" style="grid-row: span 2;">确定 ✓</button>
+    <button class="nk" onclick="pressKey('0')" style="grid-column: span 2;">0</button>
+    <button class="nk" onclick="pressKey('.')">.</button>
+  </div>
+</div>
+
+<!-- 教材目录抽屉弹窗 -->
+<div class="modal-mask" id="unit-modal" onclick="if(event.target===this)closeUnitDrawer()">
+  <div class="modal-box" style="max-width:740px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="margin:0;">📚 人教版五年级数学上册 · 教材目录（2024审定版）</h3>
+      <button class="secondary-btn" style="padding:7px 12px;" onclick="closeUnitDrawer()">关闭</button>
+    </div>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">点击任意单元立刻开始该单元「考前热身 → 无限换卷闯关 → 靶向动画微课」闭环；累计星星跨单元通用！</p>
+    <div class="unit-grid-modal" id="unit-grid-modal"></div>
+  </div>
+</div>
+
+<!-- 星星荣誉本弹窗 -->
+<div class="modal-mask" id="honor-modal" onclick="if(event.target===this)closeHonorModal()">
+  <div class="modal-box" id="honor-modal-body"></div>
+</div>
+
+<!-- 家长设置弹窗 -->
+<div class="modal-mask" id="parent-modal" onclick="if(event.target===this)closeParentModal()">
+  <div class="modal-box">
+    <h3 style="margin:0 0 6px;">⚙️ 家长区 · AI 批改设置 & 试玩管理（全量版 v1.0）</h3>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">
+      适配人教版五年级数学上册（U1–U7 全单元 + 总复习）。DeepSeek Key <strong>仅保存在本机浏览器的 <code>localStorage</code></strong>，不会上传仓库。
+    </p>
+    <div class="field-group">
+      <label for="ds-key-input">DeepSeek API Key（可选，留空不影响离线刷题与看微课）</label>
+      <input type="password" id="ds-key-input" placeholder="sk-xxxxxxxxxxxxxxxx" autocomplete="off">
+    </div>
+    <div class="field-group">
+      <label for="ds-model-input">视觉多模态模型名（官方推荐 deepseek-flash）</label>
+      <input type="text" id="ds-model-input" value="deepseek-flash">
+    </div>
+    <div class="field-group">
+      <label for="ds-endpoint-input">API 接口地址</label>
+      <input type="text" id="ds-endpoint-input" value="https://api.deepseek.com/chat/completions">
+    </div>
+    <div class="test-msg" id="parent-test-msg"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+      <button class="primary-btn" style="padding:10px 16px;" onclick="saveParentConfig()">💾 保存到本机</button>
+      <button class="secondary-btn" style="padding:10px 14px;" onclick="testParentConfig()">🔌 测试连通</button>
+      <button class="secondary-btn" style="padding:10px 14px;color:var(--err);" onclick="clearParentConfig()">🗑️ 清除 Key</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);">
+      <button class="secondary-btn" style="padding:9px 13px;background:#FEF3C7;color:#92400E;" onclick="closeParentModal();fillDemoErrors()">⚡ 家长试玩：模拟当前单元80分拿星</button>
+      <button class="secondary-btn" style="padding:9px 13px;color:var(--err);" onclick="resetStarsAndHistory()">🗑️ 重置全册星星与记录</button>
+      <button class="secondary-btn" style="padding:9px 14px;margin-left:auto;" onclick="closeParentModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="./js/helpers.js"></script>
+<script src="./js/svg.js"></script>
+<script src="./js/units/u1_dec_mul.js"></script>
+<script src="./js/units/u2_position.js"></script>
+<script src="./js/units/u3_dec_div.js"></script>
+<script src="./js/units/u4_prob.js"></script>
+<script src="./js/units/u5_equation.js"></script>
+<script src="./js/units/u6_area.js"></script>
+<script src="./js/units/u7_trees.js"></script>
+<script src="./js/units/u8_review.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>
