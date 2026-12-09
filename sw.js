@@ -1,9 +1,10 @@
-const CACHE_NAME = 'math-5a-xishi-v2';
+const CACHE_NAME = 'math-5a-xishi-v21';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
+  './js/decimal.js',
   './js/helpers.js',
   './js/svg.js',
   './js/units/u1_dec_props.js',

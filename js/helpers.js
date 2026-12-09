@@ -2,7 +2,24 @@
 window.MATH5A = window.MATH5A || { UNITS: {} };
 
 window.r2 = function r2(n) {
+  if (window.DEC) {
+    try { return Number(window.DEC.str(n)); } catch (_) {}
+  }
   return Math.round((Number(n) + 1e-12) * 100000) / 100000;
+};
+
+// 同模板相邻两次参数不重复（迁移自 math-5a-review 约束）
+window._lastTemplateSig = {};
+window.genNoRepeat = function genNoRepeat(tid, builder) {
+  const prev = window._lastTemplateSig[tid];
+  let res = builder();
+  for (let i = 0; i < 6; i++) {
+    const sig = `${res.stem}|${res.answer}`;
+    if (sig !== prev) { window._lastTemplateSig[tid] = sig; return res; }
+    res = builder();
+  }
+  window._lastTemplateSig[tid] = `${res.stem}|${res.answer}`;
+  return res;
 };
 
 window.fmtNum = function fmtNum(n) {

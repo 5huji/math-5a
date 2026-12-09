@@ -125,11 +125,26 @@
     const allKps = window.MATH5A.SPRINT.getAllKps();
     const okCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok').length;
     const weakCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'weak').length;
+    const escalatedKps = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].needsParent);
+    const escalatedHtml = escalatedKps.length === 0 ? '' : `
+      <div style="background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:14px;padding:12px;margin-bottom:12px;">
+        <strong style="font-size:13.5px;color:#B91C1C;">🚨 连续同因做错 3 次，已暂停自动出题（需家长讲透后解锁）</strong>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+          ${escalatedKps.map(k => {
+            const st = state.kpStats[k.id] || {};
+            const cause = (st.streak && st.streak.cause) || '反复出错';
+            return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:10px;border:1px solid #FECACA;">
+              <div style="font-size:12.5px;"><b>${k.id} ${k.name}</b><div style="color:#B91C1C;">卡点：${cause}</div></div>
+              <button class="primary-btn" style="padding:6px 10px;font-size:12px;white-space:nowrap;" onclick="unlockParentKp('${k.id}')">🔓 已讲透解锁</button>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
     const hmHtml = allKps.map(k => {
       const st = state.kpStats[k.id];
       const status = st ? st.status : 'untested';
       const cls = status === 'ok' ? 'ok' : status === 'weak' ? 'weak' : status === 'fixing' ? 'fixing' : '';
-      const badge = status === 'ok' ? '✅ 已掌握' : status === 'weak' ? '⚠️ 薄弱' : status === 'fixing' ? '🔧 修复中' : '○ 未测';
+      const badge = (st && st.needsParent) ? '🔒 待家长' : status === 'ok' ? '✅ 已掌握' : status === 'weak' ? '⚠️ 薄弱' : status === 'fixing' ? '🔧 修复中' : '○ 未测';
       const rate = st && st.attempts > 0 ? `${st.correct}/${st.attempts}对` : '';
       return `<div class="hm-cell ${cls}"><div>${k.unitNum.replace('第', '').replace('单元', '')}·${k.name}</div><div style="font-size:11px;margin-top:2px;opacity:0.85;">${badge} ${rate}</div></div>`;
     }).join('');
@@ -156,7 +171,8 @@
         <span class="tag warn">📕 活错题本待消 ${state.wrongBook.length} 题</span>
         <span class="tag blue">📅 距期末剩 ${getDaysLeft()} 天</span>
       </div>
-      <strong style="font-size:14px;">🗺️ 全册 28 考点掌握热力图</strong>
+      ${escalatedHtml}
+      <strong style="font-size:14px;">🗺️ 全册 ${allKps.length} 考点掌握热力图</strong>
       <div class="heatmap-grid">${hmHtml}</div>
 
       <strong style="font-size:14px;">📕 近期错题与手写草稿回看（最新 6 题）</strong>
@@ -193,6 +209,18 @@
     document.getElementById('parent-modal').classList.add('open');
   };
   window.closeParentModal = function () { document.getElementById('parent-modal').classList.remove('open'); };
+  window.unlockParentKp = function (kpId) {
+    const st = state.kpStats[kpId];
+    if (st) {
+      st.needsParent = false;
+      st.streak = { cause: null, count: 0 };
+      st.status = 'fixing';
+      saveState();
+    }
+    window.openParentModal();
+    if (state.phase === 'p2') renderSprintHub();
+    window.showToast(`🔓 已解锁 ${kpId}，恢复自动出题巩固！`);
+  };
 
   window.exportBackupJson = function () {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -398,20 +426,20 @@
           <h2 style="margin:4px 0;font-size:24px;">距离期末考还有 <span style="color:#FACC15;">${days}</span> 天 ｜ 已掌握 ${okCnt} / ${allKps.length} 个考点</h2>
           <div style="font-size:13.5px;color:#CBD5E1;">活错题本待消灭：<b>${state.wrongBook.length}</b> 题 ｜ 薄弱红灯考点：<b>${weakCnt}</b> 个</div>
         </div>
-        <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openParentModal()">📊 查看28考点热力图</button>
+        <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openParentModal()">📊 查看${allKps.length}考点热力图</button>
       </div>
 
       <div class="sprint-grid">
         <button class="sprint-card" onclick="startSprintRun('checkup')">
-          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag blue">第 1 步</span><span class="tag">28 题</span></div>
-          <h3>🩺 全册 28 考点大体检</h3>
-          <p>一次覆盖全书 7 个单元全部 28 个考点，生成完整热力图，看清「还差哪里」。</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag blue">第 1 轮摸底</span><span class="tag">${allKps.length}题 · 45分内</span></div>
+          <h3>🩺 全册 ${allKps.length} 考点拉通摸底</h3>
+          <p>一次拉通第1～7单元全部 ${allKps.length} 个细粒度考点，45分钟内摸清全册短板热力图。</p>
         </button>
 
         <button class="sprint-card" onclick="startSprintRun('wrong_drill')">
-          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag err">第 2 步 · 占60%时间</span><span class="tag gold">+2⭐/消错</span></div>
-          <h3>📕 清错题本 + 补短板</h3>
-          <p>优先重练错题本（${state.wrongBook.length}题，自动换新数字）+ 红/黄短板考点加权强化。</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag err">第 2 轮短板加权</span><span class="tag gold">+2⭐/两次毕业</span></div>
+          <h3>📕 短板加权 + 活错题本</h3>
+          <p>自动聚焦薄弱与未掌握考点加权出题，活错题本（${state.wrongBook.length}题）跨次做对2次才毕业。</p>
         </button>
 
         <button class="sprint-card" onclick="startSprintRun('cross')">
@@ -421,9 +449,9 @@
         </button>
 
         <button class="sprint-card" onclick="startSprintRun('mock')">
-          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag warn">第 4 步</span><span class="tag">20题 · 30分</span></div>
-          <h3>⏱️ 限时期末全真模拟考</h3>
-          <p>仿校内期末卷结构与 30 分钟倒计时，含交卷前「检查一遍」提醒，错题回流错题本。</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag warn">第 4 步</span><span class="tag">30题 · 45分</span></div>
+          <h3>⏱️ 45分钟期末全真模拟考</h3>
+          <p>覆盖 7 单元核心并自动代入当前短板，含交卷前「检查一遍」提醒，错题回流错题本。</p>
         </button>
       </div>
     `;
@@ -854,16 +882,68 @@
   window.moveQ = function (delta) { window.jumpQ(state.activeRun.qIdx + delta); };
 
   // ==================== GRADING & LIVING WRONG BOOK ====================
-  function nearlyEqual(a, b) {
-    const na = Number(String(a).trim()), nb = Number(String(b).trim());
-    return !Number.isNaN(na) && !Number.isNaN(nb) && Math.abs(na - nb) < 0.011;
+  const PASSES_TO_GRADUATE = 2;
+  const PARENT_STREAK = 3;
+  const MASTERY_WINDOW = 3;
+
+  function diagnoseNumericWrong(q, userRaw, expectedVal) {
+    const norm = window.DEC.normalizeInput(userRaw);
+    if (Array.isArray(q.mistakes)) {
+      const hit = q.mistakes.find(m => {
+        const eqDec = window.DEC.checkDecimal(norm, m.value).status === 'correct';
+        return eqDec || String(norm) === String(m.value);
+      });
+      if (hit) return hit.reason;
+    }
+    const ratio = window.DEC.powerOfTenRatio(norm, expectedVal);
+    if (ratio) return `小数点位置错（差了 ${ratio} 倍）`;
+    return '做错';
   }
+
+  function gradeDetail(q, ans) {
+    if (!isQAnswered(q, ans)) return { status: 'unanswered', reason: '未作答' };
+    if (q.type === 'steps') {
+      let hasFormat = false;
+      for (const st of q.steps) {
+        const res = window.DEC.checkDecimal(ans[st.key], st.expected, st.places !== undefined ? { places: st.places } : {}).status;
+        if (res === 'invalid') return { status: 'invalid', reason: `「${st.label}」请输入有效数字` };
+        if (res === 'wrong') return { status: 'wrong', reason: diagnoseNumericWrong(q, ans[st.key], st.expected) };
+        if (res === 'format') hasFormat = true;
+      }
+      if (hasFormat) return { status: 'format', reason: '数值对，但保留小数位数不对（注意末尾的 0）' };
+      return { status: 'correct' };
+    }
+    if (q.type === 'number') {
+      const res = window.DEC.checkDecimal(ans, q.answer, q.places !== undefined ? { places: q.places } : {}).status;
+      if (res === 'invalid') return { status: 'invalid', reason: '请输入有效数字（如 12.5）' };
+      if (res === 'format') return { status: 'format', reason: `数值对，但保留小数位数不对（应保留 ${q.places} 位小数）` };
+      if (res === 'wrong') return { status: 'wrong', reason: diagnoseNumericWrong(q, ans, q.answer) };
+      return { status: 'correct' };
+    }
+    return String(ans).trim() === String(q.answer).trim()
+      ? { status: 'correct' }
+      : { status: 'wrong', reason: '选错' };
+  }
+  window.gradeDetail = gradeDetail;
+
   function gradeQuestion(q, ans) {
-    if (!isQAnswered(q, ans)) return false;
-    if (q.type === 'steps') return q.steps.every(st => nearlyEqual(ans[st.key], st.expected));
-    if (q.type === 'number') return nearlyEqual(ans, q.answer);
-    return String(ans).trim() === String(q.answer).trim();
+    return gradeDetail(q, ans).status === 'correct';
   }
+
+  function computeKpStatus(kpId, st) {
+    if (st.needsParent) return 'weak';
+    const openWrongs = state.wrongBook.filter(w => w.kp === kpId).length;
+    const hist = st.history || [];
+    if (openWrongs === 0 && hist.length >= MASTERY_WINDOW) {
+      const recent = hist.slice(-MASTERY_WINDOW);
+      if (recent.every(h => h.ok && !h.unsure)) return 'ok';
+    }
+    if (openWrongs > 0) return 'fixing';
+    if (!hist.length) return 'untested';
+    const last = hist[hist.length - 1];
+    return (last.ok && !last.unsure) ? 'fixing' : 'weak';
+  }
+
   function formatUserAns(q, ans) {
     if (!isQAnswered(q, ans)) return '未作答';
     if (q.type === 'steps') return q.steps.map(st => `${st.label.split('=')[0].trim()}: ${ans[st.key] || '?'}`).join('，');
@@ -882,6 +962,7 @@
       exist.stem = q.stem; exist.userAns = userStr; exist.correctAns = correctStr;
       exist.diag = q.diag; exist.scratchImg = scratchImg || exist.scratchImg;
       exist.createdDay = nowDay; exist.lastReviewDay = null; exist.nextDueDay = nowDay + 1;
+      exist.passes = 0; exist.nonChoicePasses = 0; exist.lastPassRunId = null;
       exist.reasonTag = reasonTag;
       return;
     }
@@ -890,6 +971,7 @@
       unitId: uid, kp: q.kp, templateId: q.templateId,
       stem: q.stem, userAns: userStr, correctAns: correctStr, diag: q.diag,
       scratchImg: scratchImg || null,
+      passes: 0, nonChoicePasses: 0, lastPassRunId: null,
       createdDay: nowDay, lastReviewDay: null, nextDueDay: nowDay + 1, reasonTag
     });
   }
@@ -898,6 +980,16 @@
     closeNumpad();
     const r = state.activeRun; if (!r) return;
     const qs = r.questions, tot = qs.length;
+    if (!forceAuto) {
+      const invalidIdx = qs.findIndex(q => gradeDetail(q, r.answers[q.id]).status === 'invalid');
+      if (invalidIdx >= 0) {
+        const badQ = qs[invalidIdx];
+        const info = gradeDetail(badQ, r.answers[badQ.id]);
+        window.jumpQ(invalidIdx);
+        window.showToast(`⚠️ 第 ${invalidIdx + 1} 题输入无效：${info.reason}，请修改后再交卷（不扣分）`);
+        return;
+      }
+    }
     const unansCnt = qs.filter(q => !isQAnswered(q, r.answers[q.id])).length;
     if (!forceAuto) {
       if (r.mode === 'mock' && !confirm(`考场检查提醒：还有 ${unansCnt} 题未填写。请确认是否已检查一遍并正式交卷？`)) return;
@@ -906,42 +998,58 @@
     clearTimer();
 
     const nowDay = todayDay();
-    let okCnt = 0, clearedWrongStars = 0;
+    let okCnt = 0, clearedWrongStars = 0, escalatedCount = 0;
     const weakSet = new Set();
     const wrongs = [];
 
     qs.forEach((q, idx) => {
-      const ok = gradeQuestion(q, r.answers[q.id]);
+      const detail = gradeDetail(q, r.answers[q.id]);
+      const ok = detail.status === 'correct';
       const isUnc = Boolean(r.uncertain[q.id]);
-      const st = state.kpStats[q.kp] || { attempts: 0, correct: 0, status: 'untested', lastSeenDay: nowDay };
+      const st = state.kpStats[q.kp] || { attempts: 0, correct: 0, status: 'untested', lastSeenDay: nowDay, history: [], streak: { cause: null, count: 0 }, needsParent: false };
+      if (!st.history) st.history = [];
+      if (!st.streak) st.streak = { cause: null, count: 0 };
       st.attempts += 1;
       st.lastSeenDay = nowDay;
+      st.history.push({ ok, unsure: isUnc, type: q.type });
+      if (st.history.length > 10) st.history = st.history.slice(-10);
 
       if (ok && !isUnc) {
         okCnt++;
         st.correct += 1;
-        if (st.status === 'untested') st.status = 'ok';
-        // Check if this cleared an active wrong-book entry!
+        st.streak = { cause: null, count: 0 };
         if (q.fromWrongId) {
           const wIdx = state.wrongBook.findIndex(w => w.id === q.fromWrongId);
           if (wIdx >= 0) {
             const wb = state.wrongBook[wIdx];
-            if (nowDay > wb.createdDay) {
-              state.wrongBook.splice(wIdx, 1);
-              clearedWrongStars += 2;
-            } else {
+            if (wb.lastPassRunId !== r.runId) {
+              wb.passes = (wb.passes || 0) + 1;
+              if (q.type !== 'choice') wb.nonChoicePasses = (wb.nonChoicePasses || 0) + 1;
+              wb.lastPassRunId = r.runId;
               wb.lastReviewDay = nowDay;
               wb.nextDueDay = nowDay + 1;
+            }
+            const needNonChoice = q.type !== 'choice' || wb.nonChoicePasses >= 1;
+            if (wb.passes >= PASSES_TO_GRADUATE && needNonChoice) {
+              state.wrongBook.splice(wIdx, 1);
+              clearedWrongStars += 2;
             }
           }
         }
       } else {
-        if (ok && isUnc) okCnt++; // 算分数时按答对算，但因为不确定依然进错题本！
-        st.status = 'weak';
+        if (ok && isUnc) okCnt++;
         weakSet.add(q.kp);
         const uStr = formatUserAns(q, r.answers[q.id]);
         const cStr = formatCorrectAns(q);
-        const reasonTag = ok && isUnc ? '不确定(防假会)' : '做错';
+        const reasonTag = ok && isUnc ? '不确定(防假会)' : (detail.reason || '做错');
+        if (!ok && detail.status !== 'unanswered' && detail.status !== 'invalid') {
+          if (st.streak.cause === reasonTag) st.streak.count += 1;
+          else st.streak = { cause: reasonTag, count: 1 };
+          if (st.streak.count >= PARENT_STREAK && !st.needsParent) {
+            st.needsParent = true;
+            escalatedCount++;
+          }
+        }
         addOrUpdateWrongBook(q, uStr, cStr, r.scratches[q.id] || null, reasonTag);
         wrongs.push({
           idx: idx + 1, qid: q.id, kp: q.kp, stem: q.stem,
@@ -949,6 +1057,7 @@
           scratchImg: r.scratches[q.id] || null, reasonTag
         });
       }
+      st.status = computeKpStatus(q.kp, st);
       state.kpStats[q.kp] = st;
     });
 
@@ -991,7 +1100,8 @@
       [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 3));
     }
     renderStage3();
-    if (earnedNow > 0) window.showToast(`🎉 ${finalScore}分，赢得 +${earnedNow} 颗星星 ⭐！`);
+    if (escalatedCount > 0) window.showToast(`🚨 有 ${escalatedCount} 个考点连续 3 次同因做错，已通知家长区解锁！`);
+    else if (earnedNow > 0) window.showToast(`🎉 ${finalScore}分，赢得 +${earnedNow} 颗星星 ⭐！`);
   };
 
   // ==================== STAGE 3: TARGETED MICRO-LOOP (3 CONSECUTIVE RIGHT) ====================
@@ -1035,9 +1145,14 @@
     const allRight = set3.every(q => gradeQuestion(q, r.postAnswers[q.id]));
     let bonus = 0;
     if (allRight) {
-      const st = state.kpStats[kpId] || { attempts: 0, correct: 0, status: 'weak', lastSeenDay: todayDay() };
-      if (st.status !== 'ok') {
-        st.status = 'ok';
+      const st = state.kpStats[kpId] || { attempts: 0, correct: 0, status: 'weak', lastSeenDay: todayDay(), history: [], streak: { cause: null, count: 0 }, needsParent: false };
+      if (!st.history) st.history = [];
+      set3.forEach(q => st.history.push({ ok: true, unsure: false, type: q.type }));
+      if (st.history.length > 10) st.history = st.history.slice(-10);
+      st.streak = { cause: null, count: 0 };
+      const prevStatus = st.status;
+      st.status = computeKpStatus(kpId, st);
+      if (prevStatus !== 'ok' && st.status === 'ok') {
         bonus = 2;
         state.stars += bonus;
       }
@@ -1104,7 +1219,8 @@
     const checked = Boolean(r.kpChecked[kp.id]);
     const mqHtml = set3.map((q, idx) => {
       const ans = r.postAnswers[q.id];
-      const ok = checked ? gradeQuestion(q, ans) : null;
+      const detail = checked ? gradeDetail(q, ans) : null;
+      const ok = checked ? (detail.status === 'correct') : null;
       const cls = ['mq-item', checked ? (ok ? 'is-ok' : 'is-err') : ''].filter(Boolean).join(' ');
       let inp = '';
       if (q.type === 'number') {
@@ -1124,7 +1240,7 @@
         <div style="font-weight:800;font-size:15px;">${q.stem}</div>
         ${svgHtml ? `<div class="q-svg-box" style="margin-top:8px;">${svgHtml}</div>` : ''}
         ${inp}
-        ${checked && !ok ? `<div class="diag-box">💡 提示：${q.diag}</div>` : ''}
+        ${checked && !ok ? `<div class="diag-box">⚠️ ${detail.reason ? detail.reason + '｜' : ''}💡 提示：${q.diag}</div>` : ''}
         ${checked && ok ? `<div style="margin-top:6px;color:#15803D;font-weight:800;font-size:13px;">✅ 正确！</div>` : ''}
       </div>`;
     }).join('');
