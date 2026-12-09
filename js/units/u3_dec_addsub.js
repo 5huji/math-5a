@@ -1,0 +1,197 @@
+// 第三单元：小数加减法（西师大版五上 2022课标新版）
+(function () {
+  const KPS = [
+    {
+      id: 'U3_KP1', name: '小数点对齐笔算与补0借位', formula: '小数加减法必须「小数点对齐」（即相同数位对齐）；被减数小数位数不够要在末尾添 0 再减',
+      pitfall: '整数减两位小数（如 31 - 4.72）最容易直接把 72 抄下来错成 27.72！必须把 31 看成 31.00 借位退 1！',
+      video: { title: '位数不同的小数加减法（阿力精讲）', duration: '4分27秒', bvid: 'BV1G6VmzBEE2', cid: '29820716266' }
+    },
+    {
+      id: 'U3_KP2', name: '小数加减运算律简算', formula: '能凑成整十/整数的小数先加；连减两个数等于减去它们的和：a - b - c = a - (b + c)',
+      pitfall: '凑整时别看错符号！7.02 - 3.5 + 0.98 不能把 3.5+0.98 括起来，要带符号搬家：7.02 + 0.98 - 3.5！',
+      video: { title: '小数的简便运算（阿力精讲）', duration: '5分08秒', bvid: 'BV1GzVmzuETj', cid: '29820781148' }
+    },
+    {
+      id: 'U3_KP3', name: '加减混合、估算与错算反推', formula: '判断钱够不够：把花费往大估都够就一定够；往小估都不够就一定不够',
+      pitfall: '往返取东西（如走了 0.3 km 回家取本子再走）多走了 2 个 0.3 km，不是 1 个！',
+      video: { title: '小数的加减混合运算（阿力精讲）', duration: '4分48秒', bvid: 'BV1SCVmzvEqN', cid: '29820781913' }
+    }
+  ];
+
+  const TEMPLATES = {
+    u3_add_diff: (tier) => {
+      const a = window.r2(window.randInt(12, 68) + window.randInt(1, 9) * 0.1);
+      const b = tier === 'basic'
+        ? window.r2(window.randInt(5, 30) + window.randInt(11, 89) * 0.01)
+        : window.randInt(15, 60); // 整数加两位小数
+      const val2 = tier === 'basic' ? b : window.r2(b + window.randInt(11, 89) * 0.01);
+      const realA = tier === 'basic' ? a : window.randInt(12, 55);
+      const ans = window.r2(realA + val2);
+      return {
+        templateId: 'u3_add_diff', kp: 'U3_KP1', section: '小数加法（对齐数位）', type: 'number', unit: '', scratch: true,
+        stem: `列竖式计算：${realA} + ${val2} = （ ）。`, svgSpec: null, answer: ans,
+        diag: `小数点对齐（整数把小数点看在个位右下角），结果是 ${ans}。`
+      };
+    },
+    u3_sub_borrow: (tier) => {
+      const big = tier === 'basic'
+        ? window.r2(window.randInt(25, 65) + window.randInt(1, 8) * 0.1)
+        : window.randInt(20, 60); // 整数减两位小数！
+      const sub = window.r2(window.randInt(3, 18) + window.randInt(12, 88) * 0.01);
+      const ans = window.r2(big - sub);
+      return {
+        templateId: 'u3_sub_borrow', kp: 'U3_KP1', section: '小数减法（末尾补0借位）', type: 'number', unit: '', scratch: true,
+        stem: `列竖式计算：${big} - ${sub} = （ ）（注意末尾补 0 再借位！）。`, svgSpec: null, answer: ans,
+        diag: `把 ${big} 末尾补成两位小数再对齐相减，结果是 ${ans}。`
+      };
+    },
+    u3_law_add: () => {
+      const a = window.randInt(2, 18), b = window.randInt(1, 9) * 10 + window.randInt(1, 9);
+      const d1 = window.randInt(12, 88), d2 = 100 - d1;
+      const n1 = window.r2(a + d1 / 100), n2 = window.r2(window.randInt(3, 15) + window.randInt(11, 89) * 0.01), n3 = window.r2(window.randInt(2, 9) + d2 / 100);
+      const ans = window.r2(n1 + n2 + n3);
+      return {
+        templateId: 'u3_law_add', kp: 'U3_KP2', section: '加法凑整简算', type: 'number', unit: '', scratch: true,
+        stem: `用简便方法计算：${n1} + ${n2} + ${n3} = （ ）。`, svgSpec: null, answer: ans,
+        diag: `先让 ${n1} + ${n3} 凑成整数 ${window.r2(n1 + n3)}，再加上 ${n2} = ${ans}。`
+      };
+    },
+    u3_law_sub: () => {
+      const tot = window.r2(window.randInt(18, 45) + window.randInt(11, 89) * 0.01);
+      const d = window.randInt(15, 85);
+      const b1 = window.r2(window.randInt(2, 6) + d / 100), b2 = window.r2(window.randInt(1, 5) + (100 - d) / 100);
+      const ans = window.r2(tot - b1 - b2);
+      return {
+        templateId: 'u3_law_sub', kp: 'U3_KP2', section: '连减性质简算', type: 'number', unit: '', scratch: true,
+        stem: `用简便方法计算：${tot} - ${b1} - ${b2} = （ ）。`, svgSpec: null, answer: ans,
+        diag: `利用连减性质：${tot} - (${b1} + ${b2}) = ${tot} - ${window.r2(b1 + b2)} = ${ans}。`
+      };
+    },
+    u3_tower_diff: () => {
+      const hill = window.r2(window.randInt(12, 28) + 0.5);
+      const t1 = window.r2(window.randInt(22, 35) + 0.5);
+      const t2 = window.r2(window.randInt(18, 30) + window.randInt(15, 75) * 0.01);
+      const ans = window.r2(hill + t1 - t2);
+      return {
+        templateId: 'u3_tower_diff', kp: 'U3_KP3', section: '问题提出（教材两塔高度差）', type: 'steps', scratch: true,
+        stem: `电信塔建在 ${hill} m 高的小山上，电信塔本身高 ${t1} m；旁边平地上的电力塔高 ${t2} m。分步求两塔顶端相差多少米：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: '① 电信塔顶端总高 =', unit: 'm', expected: window.r2(hill + t1) }, { key: 'final', label: '② 两塔顶端相差 =', unit: 'm', expected: ans }],
+        answer: ans, diag: `电信塔总高 = ${hill}+${t1} = ${window.r2(hill + t1)} m，减去电力塔 ${t2} m = ${ans} m。`
+      };
+    },
+    u3_mistake_diff: () => {
+      const p1 = window.randInt(6, 9), p2 = window.randInt(1, 4); // 被减数百分位看小了
+      const t1 = window.randInt(1, 4), t2 = window.randInt(6, 9); // 减数十分位看大了
+      const deltaMin = window.r2((p1 - p2) * 0.01);
+      const deltaSub = window.r2((t2 - t1) * 0.1);
+      const ans = window.r2(deltaMin + deltaSub);
+      return {
+        templateId: 'u3_mistake_diff', kp: 'U3_KP3', section: '错算反推（教材思考题）', type: 'number', unit: '', scratch: true,
+        stem: `计算小数减法时，粗心把被减数百分位上的 ${p1} 看作了 ${p2}，把减数十分位上的 ${t1} 看作了 ${t2}。这样算出的差比正确答案少（ ）？`,
+        svgSpec: null, answer: ans,
+        diag: `被减数少了 ${deltaMin}（差少 ${deltaMin}），减数多了 ${deltaSub}（多减了，差又少 ${deltaSub}），共少了 ${deltaMin}+${deltaSub}=${ans}！`
+      };
+    }
+  };
+
+  const KP_TMPLS = {
+    U3_KP1: ['u3_add_diff', 'u3_sub_borrow'],
+    U3_KP2: ['u3_law_add', 'u3_law_sub'],
+    U3_KP3: ['u3_tower_diff', 'u3_mistake_diff']
+  };
+
+  function renderWarmup() {
+    return `
+      <div class="warmup-hero">
+        <h2>🧭 第三单元热身：小数加减法只有一条铁律——「小数点对齐」！</h2>
+        <p>西师大版第三单元重点抓两坑：整数减小数末尾补 0 再借位、以及“往大估/往小估”解决购物够不够问题。</p>
+        <div class="tips-3col">
+          <div class="tip-mini"><h4>📚 学的什么？</h4><p>位数相同/不同的小数加减法、加减简算、往大/往小估算以及错算反推。</p></div>
+          <div class="tip-mini"><h4>🌍 为什么学？</h4><p>算零花钱余额、身高体重差、生活账单对账全靠小数加减法！</p></div>
+          <div class="tip-mini"><h4>🔑 做题 3 步口诀</h4><p>① 小数点对齐再算 → ② 整数末尾点点补 0 再借位 → ③ 简算搬家要带走前面的符号！</p></div>
+        </div>
+      </div>
+      <div class="magic-cards">
+        <div class="magic-card" id="wcard-1">
+          <div class="magic-card-head"><strong>① 整数减小数补 0 坑</strong><span class="tag" id="wtag-1">点下面揭晓</span></div>
+          <div class="magic-visual">
+            <div style="font-size:18px;font-weight:900;color:#1E3A8A;">31 - 4.72 = <span id="u3-w1" style="color:#DC2626;">?</span></div>
+            <div style="font-size:12.5px;color:#64748B;">别直接抄 .72，把 31 写成 31.00！</div>
+          </div>
+          <div class="magic-formula">末尾补 0 借位：31.00 - 4.72</div>
+          <button class="magic-btn" onclick="u3Warm(1)">🔍 看正确竖式结果</button>
+        </div>
+        <div class="magic-card" id="wcard-2">
+          <div class="magic-card-head"><strong>② 连减添括号凑整</strong><span class="tag" id="wtag-2">点下面揭晓</span></div>
+          <div class="magic-visual">
+            <div style="font-size:16px;font-weight:900;color:#1E3A8A;">18.75 - 0.43 - 4.57 = <span id="u3-w2" style="color:#16A34A;">?</span></div>
+            <div style="font-size:12.5px;color:#64748B;">0.43 + 4.57 正好等于 5！</div>
+          </div>
+          <div class="magic-formula">a - b - c = a - (b + c)</div>
+          <button class="magic-btn" onclick="u3Warm(2)">🧩 凑整秒算答案</button>
+        </div>
+        <div class="magic-card" id="wcard-3">
+          <div class="magic-card-head"><strong>③ 估算：估大还是估小？</strong><span class="tag" id="wtag-3">点下面揭晓</span></div>
+          <div class="magic-visual" style="font-size:14px;font-weight:700;color:#334155;">
+            <div>带 100 元买东西怕【不够】，要把价钱往<span id="u3-w3a" style="color:#DC2626;">?</span>估</div>
+            <div>想证明一定【够买】，要把价钱往<span id="u3-w3b" style="color:#16A34A;">?</span>估</div>
+          </div>
+          <div class="magic-formula">估大都够 → 一定够；估小都不够 → 一定不够</div>
+          <button class="magic-btn" onclick="u3Warm(3)">🛒 理清估算方向</button>
+        </div>
+      </div>
+    `;
+  }
+
+  window.u3Warm = function (n) {
+    const card = document.getElementById('wcard-' + n);
+    const on = !card.classList.contains('awakened');
+    card.classList.toggle('awakened', on);
+    const tag = document.getElementById('wtag-' + n);
+    tag.textContent = on ? '✓ 已唤醒' : '点下面揭晓'; tag.className = 'tag ' + (on ? 'ok' : '');
+    if (n === 1) document.getElementById('u3-w1').textContent = on ? '26.28（不是 27.72）' : '?';
+    if (n === 2) document.getElementById('u3-w2').textContent = on ? '18.75 - 5 = 13.75' : '?';
+    if (n === 3) {
+      document.getElementById('u3-w3a').textContent = on ? '【小】' : '?';
+      document.getElementById('u3-w3b').textContent = on ? '【大】' : '?';
+    }
+  };
+
+  function generatePaper(tier = 'standard') {
+    const perKp = tier === 'basic' ? 3 : 3; // 3考点 * 3题 = 9题
+    const qs = [];
+    KPS.forEach(kp => {
+      const list = KP_TMPLS[kp.id];
+      for (let i = 0; i < perKp; i++) {
+        const q = TEMPLATES[list[i % list.length]](tier);
+        q.id = 'Q' + (qs.length + 1);
+        qs.push(q);
+      }
+    });
+    return { questions: qs };
+  }
+
+  function generateByTemplate(tid, tier = 'standard') {
+    return (TEMPLATES[tid] || TEMPLATES.u3_sub_borrow)(tier);
+  }
+
+  function generatePostSet(kpId, count = 3) {
+    const list = KP_TMPLS[kpId] || ['u3_sub_borrow'];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const q = TEMPLATES[list[i % list.length]]('standard');
+      q.id = `${kpId}_P${i + 1}_${Date.now().toString(36).slice(-3)}_${i}`;
+      q.stem = `【闯关题 ${i + 1}】${q.stem}`;
+      out.push(q);
+    }
+    return out;
+  }
+
+  window.registerUnit({
+    id: 'U3', num: '第三单元', title: '小数加减法', shortTitle: '3 小数加减',
+    desc: '小数点对齐、整数减小数补0、加减简算与错算反推',
+    kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
+    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+  });
+})();

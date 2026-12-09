@@ -1,12 +1,20 @@
-// 公共工具函数与单元注册表（全册零构建共享）
+// 公共工具函数与单元注册表（西师大版五上 2022课标新版）
 window.MATH5A = window.MATH5A || { UNITS: {} };
 
 window.r2 = function r2(n) {
-  return Math.round((Number(n) + 1e-12) * 10000) / 10000;
+  return Math.round((Number(n) + 1e-12) * 100000) / 100000;
 };
 
 window.fmtNum = function fmtNum(n) {
   return String(window.r2(n));
+};
+
+window.randInt = function randInt(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+};
+
+window.pickOne = function pickOne(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
 };
 
 window.pickAvoid = function pickAvoid(arr, prevIdx) {

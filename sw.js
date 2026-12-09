@@ -1,19 +1,19 @@
-const CACHE_NAME = 'math-5a-v1';
+const CACHE_NAME = 'math-5a-xishi-v2';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
-  './js/svg.js',
   './js/helpers.js',
-  './js/units/u1_dec_mul.js',
-  './js/units/u2_position.js',
-  './js/units/u3_dec_div.js',
-  './js/units/u4_prob.js',
-  './js/units/u5_equation.js',
+  './js/svg.js',
+  './js/units/u1_dec_props.js',
+  './js/units/u2_motion.js',
+  './js/units/u3_dec_addsub.js',
+  './js/units/u4_triangle.js',
+  './js/units/u5_dec_mul.js',
   './js/units/u6_area.js',
-  './js/units/u7_trees.js',
-  './js/units/u8_review.js',
+  './js/units/u7_letters_sports.js',
+  './js/sprint.js',
   './js/app.js'
 ];
 

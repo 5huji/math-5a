@@ -1,0 +1,221 @@
+// 第七单元：字母表达 + 体育中的数学（西师大版五上 2022课标新版）
+(function () {
+  const KPS = [
+    {
+      id: 'U7_KP1', name: '用字母表示数、式子与 a² vs 2a', formula: '数字写在字母前（4×a=4a，1×a=a）；a² = a×a，2a = 2×a；两位数十位b个位a是 10b+a',
+      pitfall: '只有当 a = 0 或 a = 2 时，a² 才等于 2a！其他数全不相等（如 a=6 时 a²=36 而 2a=12）。',
+      video: { title: '用字母表示数（清华附小动画）', duration: '3分28秒', bvid: 'BV1mf421B7Qw', cid: '1600383115' }
+    },
+    {
+      id: 'U7_KP2', name: '用字母表示公式与等式性质', formula: '等式两边同时加减同一个数，或同乘/除以同一个不为0的数，两边依然相等；环形小路周长差 = 4(x+2)-4x = 8',
+      pitfall: '如果 a + 32.6 = b + 1.72，和相等时「加上的数越大，原来的字母反而越小」（a ＜ b）！',
+      video: { title: '等式的性质（清华附小动画）', duration: '3分43秒', bvid: 'BV1Qy411z7aV', cid: '1600383430' }
+    },
+    {
+      id: 'U7_KP3', name: '图形/数列规律与字母表达', formula: '拼餐桌 1 张坐 4 人、每多 1 张多 2 人 → 2a+2；正方形小棒 4 + 3(n-1) = 3n+1',
+      pitfall: '找规律先看「第 1 个有多少」，再看「每增加 1 个图形多加几根」，不要直接拿第 1 个乘以 n！',
+      video: { title: '用字母表示计算公式与规律（清华附小）', duration: '3分32秒', bvid: 'BV1XT421a7Qe', cid: '1600383147' }
+    },
+    {
+      id: 'U7_KP4', name: '体育中的数学（淘汰赛与单循环赛）', formula: '淘汰赛（每场淘汰 1 队）场数 = n − 1 ｜ 单循环赛（每两队赛 1 场）场数 = n(n − 1) ÷ 2',
+      pitfall: '单循环赛制容易算成 n×(n-1) 忘记 ÷2（A对B 和 B对A 重复算了一次）！',
+      video: { title: '等量关系与赛制规律（清华附小动画）', duration: '3分10秒', bvid: 'BV1Qw4m1e7qV', cid: '1600383172' }
+    }
+  ];
+
+  const TEMPLATES = {
+    u7_eval_sq: () => {
+      const a = window.randInt(3, 9);
+      const isAdd = window.randInt(0, 1) === 1;
+      const ans = isAdd ? a * a + 2 * a : a * a - 2 * a;
+      return {
+        templateId: 'u7_eval_sq', kp: 'U7_KP1', section: 'a² 与 2a 求值', type: 'number', unit: '', scratch: true,
+        stem: `当 a = ${a} 时，a² ${isAdd ? '+' : '-'} 2a = （ ）。`, svgSpec: null, answer: ans,
+        diag: `a² = ${a}×${a} = ${a * a}，2a = 2×${a} = ${2 * a}，结果 = ${ans}。`
+      };
+    },
+    u7_expr_choice: () => {
+      const k = window.randInt(2, 5), b = window.randInt(3, 12);
+      const mode = window.randInt(0, 1);
+      if (mode === 0) {
+        const ch = window.makeTextChoices(`${k}x + ${b}`, [`${k + b}x`, `${k}x - ${b}`, `x + ${k + b}`]);
+        return {
+          templateId: 'u7_expr_choice', kp: 'U7_KP1', section: '含字母的式子', type: 'choice',
+          stem: `比 x 的 ${k} 倍还多 ${b} 的数，用含有字母的式子表示是（ ）。`,
+          svgSpec: null, options: ch.options, answer: ch.answer,
+          diag: `x 的 ${k} 倍是 ${k}x，再多 ${b} 就是 ${k}x + ${b}！`
+        };
+      }
+      const ch = window.makeTextChoices('10b + a', ['10a + b', 'ba', 'a + b']);
+      return {
+        templateId: 'u7_expr_choice', kp: 'U7_KP1', section: '两位数对调（总复习第9题）', type: 'choice',
+        stem: '一个两位数，十位上是 b，个位上是 a，这个两位数用含字母的式子表示是（ ）。',
+        svgSpec: null, options: ch.options, answer: ch.answer,
+        diag: '十位上的 b 表示 b 个十即 10b，加上个位 a 就是 10b + a（不能写成 ba）！'
+      };
+    },
+    u7_eq_prop: () => {
+      const n1 = window.randInt(10, 35), n2 = window.randInt(2, 9);
+      const ans = window.randInt(0, 1) === 0 ? 'a ＜ b' : 'a ＞ b';
+      const stem = ans === 'a ＜ b'
+        ? `如果 a + ${n1} = b + ${n2}，那么 a 和 b 的大小关系是（ ）。`
+        : `如果 a - ${n1} = b - ${n2}，那么 a 和 b 的大小关系是（ ）。`;
+      const ch = window.makeTextChoices(ans, [ans === 'a ＜ b' ? 'a ＞ b' : 'a ＜ b', 'a = b', '无法比较']);
+      return {
+        templateId: 'u7_eq_prop', kp: 'U7_KP2', section: '等式大小判断（练习二十七）', type: 'choice',
+        stem, svgSpec: null, options: ch.options, answer: ch.answer,
+        diag: `设两边都等于一个具体数字（比如 50）代进去算一算，立刻就能看出 ${ans}！`
+      };
+    },
+    u7_ring_diff: () => {
+      const w = window.randInt(1, 4);
+      const diffPerSide = 2 * w;
+      const ans = 4 * diffPerSide;
+      return {
+        templateId: 'u7_ring_diff', kp: 'U7_KP2', section: '环形小路周长差（教材P103例1）', type: 'steps', scratch: true,
+        stem: `如图，正方形水池边长为 x 米，四周修一条宽 ${w} m 的环形小路。求外圈周长比内圈长多少米：`,
+        svgSpec: { kind: 'ringPath', xLabel: 'x', pathW: w },
+        steps: [{ key: 's1', label: '① 外圈每条边比内圈多 =', unit: 'm', expected: diffPerSide }, { key: 'final', label: '② 外圈比内圈周长共长 =', unit: 'm', expected: ans }],
+        answer: ans, diag: `外圈每边两边各多 ${w} m 共多 ${diffPerSide} m，4 条边共多 4×${diffPerSide} = ${ans} m（与 x 大小无关）！`
+      };
+    },
+    u7_pattern_table: () => {
+      const n = window.randInt(5, 12);
+      const isTable = window.randInt(0, 1) === 1;
+      if (isTable) {
+        return {
+          templateId: 'u7_pattern_table', kp: 'U7_KP3', section: '拼餐桌规律（教材P97例2）', type: 'number', unit: '人', scratch: true,
+          stem: `1 张餐桌可坐 4 人，2 张拼一起坐 6 人，3 张拼一起坐 8 人（规律 2a+2）。按这样拼下去，${n} 张餐桌一共可坐（ ）人。`,
+          svgSpec: null, answer: 2 * n + 2,
+          diag: `代入公式 2a + 2 = 2×${n} + 2 = ${2 * n + 2} 人！`
+        };
+      }
+      return {
+        templateId: 'u7_pattern_table', kp: 'U7_KP3', section: '摆小棒规律（教材P119）', type: 'number', unit: '根', scratch: true,
+        stem: `用小棒连着摆正方形：摆 1 个用 4 根，摆 2 个用 7 根，摆 3 个用 10 根（公式 3n+1）。摆 ${n} 个正方形要用（ ）根小棒。`,
+        svgSpec: null, answer: 3 * n + 1,
+        diag: `第 1 个 4 根，每多 1 个多 3 根 → 3×${n} + 1 = ${3 * n + 1} 根！`
+      };
+    },
+    u7_sports_games: (tier) => {
+      const n = window.randInt(5, 12);
+      const isElim = tier === 'basic' ? true : window.randInt(0, 1) === 1;
+      if (isElim) {
+        return {
+          templateId: 'u7_sports_games', kp: 'U7_KP4', section: '体育淘汰赛（教材P111）', type: 'number', unit: '场', scratch: false,
+          stem: `学校举办五年级篮球赛，共有 ${n} 支球队采用【淘汰赛制】（每场淘汰 1 支队），决出冠军一共要赛（ ）场。`,
+          svgSpec: null, answer: n - 1,
+          diag: `淘汰赛决出 1 个冠军就要淘汰掉 ${n}-1 = ${n - 1} 支队，所以共赛 ${n - 1} 场！`
+        };
+      }
+      const games = n * (n - 1) / 2;
+      return {
+        templateId: 'u7_sports_games', kp: 'U7_KP4', section: '体育单循环赛（教材P111）', type: 'number', unit: '场', scratch: true,
+        stem: `如果 ${n} 支球队采用【单循环赛制】（每两队之间都要赛一场），一共要举行（ ）场比赛。`,
+        svgSpec: null, answer: games,
+        diag: `单循环赛场数 = n(n-1)÷2 = ${n}×${n - 1}÷2 = ${games} 场（记得 ÷2 去重）！`
+      };
+    }
+  };
+
+  const KP_TMPLS = {
+    U7_KP1: ['u7_eval_sq', 'u7_expr_choice'],
+    U7_KP2: ['u7_eq_prop', 'u7_ring_diff'],
+    U7_KP3: ['u7_pattern_table'],
+    U7_KP4: ['u7_sports_games']
+  };
+
+  function renderWarmup() {
+    return `
+      <div class="warmup-hero">
+        <h2>🧭 第七单元热身：用字母把「规律」装进公式里！</h2>
+        <p>西师大版五上第七单元聚焦「字母表达与等式性质」+ 综合实践「体育中的数学」，还没学解复杂方程哦。</p>
+        <div class="tips-3col">
+          <div class="tip-mini"><h4>📚 学的什么？</h4><p>用字母表示数与关系、a²与2a区分、等式基本性质、拼图规律以及淘汰/单循环赛场次。</p></div>
+          <div class="tip-mini"><h4>🌍 为什么学？</h4><p>从算具体数字升级成写通用公式，安排运动会赛程表直接派上用场！</p></div>
+          <div class="tip-mini"><h4>🔑 做题 3 步口诀</h4><p>① a²=a×a 别写成 2a → ② 两位数十位要×10 → ③ 淘汰赛 n-1、单循环 n(n-1)÷2！</p></div>
+        </div>
+      </div>
+      <div class="magic-cards">
+        <div class="magic-card" id="wcard-1">
+          <div class="magic-card-head"><strong>① a² 和 2a 一眼分清</strong><span class="tag" id="wtag-1">点下面揭晓</span></div>
+          <div class="magic-visual">
+            <div style="font-size:15px;font-weight:800;">当 a = 6 时：</div>
+            <div style="font-size:15px;font-weight:800;color:#DC2626;">a² = <span id="u7-w1a">?</span> ｜ 2a = <span id="u7-w1b" style="color:#2563EB;">?</span></div>
+          </div>
+          <div class="magic-formula">只有 a=0 或 2 时它们才相等！</div>
+          <button class="magic-btn" onclick="u7Warm(1)">🔍 揭晓 6² vs 2×6</button>
+        </div>
+        <div class="magic-card" id="wcard-2">
+          <div class="magic-card-head"><strong>② 环形小路外圈长多少？</strong><span class="tag" id="wtag-2">点下面揭晓</span></div>
+          <div class="magic-visual">${window.SVG_BUILDERS.ringPath({ xLabel: 'x', pathW: 1 })}</div>
+          <div class="magic-formula" id="u7-w2">4(x+2) - 4x = ? m</div>
+          <button class="magic-btn" onclick="u7Warm(2)">📏 算算相差几米</button>
+        </div>
+        <div class="magic-card" id="wcard-3">
+          <div class="magic-card-head"><strong>③ 6 支球队怎么赛？</strong><span class="tag" id="wtag-3">点下面揭晓</span></div>
+          <div class="magic-visual" style="font-size:14.5px;font-weight:800;color:#334155;">
+            <div>淘汰赛：<span id="u7-w3a" style="color:#2563EB;">?</span> 场</div>
+            <div>单循环赛：<span id="u7-w3b" style="color:#16A34A;">?</span> 场</div>
+          </div>
+          <div class="magic-formula">淘汰 n-1 ｜ 单循环 n(n-1)÷2</div>
+          <button class="magic-btn" onclick="u7Warm(3)">🏀 对比两种赛制</button>
+        </div>
+      </div>
+    `;
+  }
+
+  window.u7Warm = function (n) {
+    const card = document.getElementById('wcard-' + n);
+    const on = !card.classList.contains('awakened');
+    card.classList.toggle('awakened', on);
+    const tag = document.getElementById('wtag-' + n);
+    tag.textContent = on ? '✓ 已唤醒' : '点下面揭晓'; tag.className = 'tag ' + (on ? 'ok' : '');
+    if (n === 1) {
+      document.getElementById('u7-w1a').textContent = on ? '36' : '?';
+      document.getElementById('u7-w1b').textContent = on ? '12' : '?';
+    }
+    if (n === 2) document.getElementById('u7-w2').textContent = on ? '每边多2m × 4边 = 8 m！' : '4(x+2) - 4x = ? m';
+    if (n === 3) {
+      document.getElementById('u7-w3a').textContent = on ? '6-1 = 5' : '?';
+      document.getElementById('u7-w3b').textContent = on ? '6×5÷2 = 15' : '?';
+    }
+  };
+
+  function generatePaper(tier = 'standard') {
+    const perKp = tier === 'basic' ? 2 : 3; // 4考点 * 2~3 = 8~12题
+    const qs = [];
+    KPS.forEach(kp => {
+      const list = KP_TMPLS[kp.id];
+      for (let i = 0; i < perKp; i++) {
+        const q = TEMPLATES[list[i % list.length]](tier);
+        q.id = 'Q' + (qs.length + 1);
+        qs.push(q);
+      }
+    });
+    return { questions: qs };
+  }
+
+  function generateByTemplate(tid, tier = 'standard') {
+    return (TEMPLATES[tid] || TEMPLATES.u7_eval_sq)(tier);
+  }
+
+  function generatePostSet(kpId, count = 3) {
+    const list = KP_TMPLS[kpId] || ['u7_eval_sq'];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const q = TEMPLATES[list[i % list.length]]('standard');
+      q.id = `${kpId}_P${i + 1}_${Date.now().toString(36).slice(-3)}_${i}`;
+      q.stem = `【闯关题 ${i + 1}】${q.stem}`;
+      out.push(q);
+    }
+    return out;
+  }
+
+  window.registerUnit({
+    id: 'U7', num: '第七单元', title: '字母表达与体育数学', shortTitle: '7 字母与赛制',
+    desc: '字母表示数/公式、a²与2a、等式性质、规律与体育赛制',
+    kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
+    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+  });
+})();

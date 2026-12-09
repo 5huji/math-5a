@@ -1,137 +1,106 @@
-// 人教版五年级数学上册 · 全册闭环通关主引擎
+// 西师大版五年级数学上册（2022课标新版）· 全量闭环与期末冲刺引擎
 (function () {
-  const UNIT_ORDER = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8'];
-  const STORE_KEY = 'math_5a_full_v1';
-  const DS_CFG_KEY = 'math_u6_deepseek_cfg_v1'; // 复用家长已有 Key 存储键，无需重复输入！
+  const UNIT_ORDER = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7'];
+  const STORE_KEY = 'math_5a_xishi_v2';
+  const DS_CFG_KEY = 'math_u6_deepseek_cfg_v1';
 
   let state = {
+    phase: 'p1',          // 'p1' 逐单元摸底 | 'p2' 期末冲刺中心
     unitId: 'U1',
+    tier: 'standard',     // 'basic' | 'standard' | 'hard'
+    examDate: '2027-01-15',
     stars: 0,
+    repeatUnitStars: {},  // { U1: 1 } 已掌握单元重复刷分封顶1星
     awardedPapers: [],
-    awardedRepairs: [],
-    history: [], // [{ time, unitId, unitNum, tier, seq, score, stars }]
-    unitSessions: {}
+    kpStats: {},          // { kpId: { attempts, correct, status:'untested'|'weak'|'fixing'|'ok', lastSeenDay } }
+    wrongBook: [],        // [{ id, unitId, kp, templateId, stem, userAns, correctAns, diag, scratchImg, createdDay, lastReviewDay, nextDueDay, reasonTag }]
+    history: [],          // [{ time, label, score, stars }]
+    activeRun: null,      // { runId, mode:'unit'|'checkup'|'wrong_drill'|'cross'|'mock', unitId, tier, title, questions, qIdx, answers, uncertain, scratches, aiReviews, submitted, score, earnedStars, weakKps, wrongDetails, activeKp, postBank, postAnswers, kpChecked, timedSec, remainingSec }
+    pendingAi: null       // { qid, work, finalNumber, reason } 等待孩子确认后再填入
   };
 
-  function makeEmptySession(unitId) {
-    const unit = window.MATH5A.UNITS[unitId];
-    const firstKp = unit && unit.kps && unit.kps[0] ? unit.kps[0].id : 'U1_KP1';
-    const paper = buildUnitPaper(unitId, 'basic', 1, {});
-    return {
-      tier: 'basic',
-      seqByTier: { basic: 1, standard: 0 },
-      lastPicks: paper.picks || {},
-      currentPaper: paper,
-      qIdx: 0,
-      preAnswers: {},
-      preSubmitted: false,
-      lastEarnedStars: 0,
-      weakKps: [],
-      wrongDetails: [],
-      score: 0,
-      activeKp: firstKp,
-      postRoundByKp: {},
-      postBankCache: {},
-      postAnswers: {},
-      kpChecked: {},
-      fixedKps: [],
-      scratches: {},
-      aiReviews: {},
-      bestByTier: { basic: null, standard: null }
-    };
-  }
-
-  function buildUnitPaper(unitId, tier, seq, lastPicks) {
-    const unit = window.MATH5A.UNITS[unitId];
-    const res = unit.generatePaper(tier, seq, lastPicks || {});
-    return {
-      paperId: `${unitId}_${tier}_${seq}_${Date.now().toString(36).slice(-4)}`,
-      unitId,
-      tier,
-      seq,
-      questions: res.questions,
-      picks: res.picks || {}
-    };
-  }
+  function todayDay() { return Math.floor(Date.now() / 86400000); }
 
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     state = { ...state, ...saved };
     if (!UNIT_ORDER.includes(state.unitId)) state.unitId = 'U1';
-    if (!state.awardedPapers) state.awardedPapers = [];
-    if (!state.awardedRepairs) state.awardedRepairs = [];
+    if (!state.kpStats) state.kpStats = {};
+    if (!state.wrongBook) state.wrongBook = [];
     if (!state.history) state.history = [];
-    if (!state.unitSessions) state.unitSessions = {};
+    if (!state.awardedPapers) state.awardedPapers = [];
+    if (!state.repeatUnitStars) state.repeatUnitStars = {};
   } catch (_) {}
-
-  function ensureSession(uid) {
-    if (!state.unitSessions[uid] || !state.unitSessions[uid].currentPaper || !Array.isArray(state.unitSessions[uid].currentPaper.questions)) {
-      state.unitSessions[uid] = makeEmptySession(uid);
-    }
-    const s = state.unitSessions[uid];
-    if (!s.seqByTier) s.seqByTier = { basic: 1, standard: 0 };
-    if (!s.bestByTier) s.bestByTier = { basic: null, standard: null };
-    if (!s.postRoundByKp) s.postRoundByKp = {};
-    if (!s.postBankCache) s.postBankCache = {};
-    if (!s.fixedKps) s.fixedKps = [];
-    return s;
-  }
-
-  function curSession() {
-    return ensureSession(state.unitId);
-  }
-
-  function curUnit() {
-    return window.MATH5A.UNITS[state.unitId];
-  }
 
   function saveState() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {}
   }
 
-  // Expose minimal state getter for automated verification
-  window.__getAppState = () => ({ state, curSession: curSession() });
+  window.__getAppState = () => ({ state });
 
-  // ==================== DEEPSEEK CONFIG ====================
+  // ==================== HELPERS ====================
+  function curUnit() { return window.MATH5A.UNITS[state.unitId]; }
+  function findKpMeta(kpId) {
+    for (const uid of UNIT_ORDER) {
+      const u = window.MATH5A.UNITS[uid];
+      const f = u && u.kps.find(k => k.id === kpId);
+      if (f) return { ...f, unitId: uid, unitNum: u.num, unitTitle: u.title };
+    }
+    return { id: kpId, name: kpId, unitId: 'U1', unitNum: '第一单元', formula: '', pitfall: '', video: null };
+  }
+  function getDaysLeft() {
+    const t = Date.parse(state.examDate + 'T00:00:00');
+    if (Number.isNaN(t)) return 35;
+    return Math.max(0, Math.ceil((t - Date.now()) / 86400000));
+  }
+  function getRankInfo(stars) {
+    if (stars >= 60) return { title: '👑 五上数学王者', next: null, base: 60 };
+    if (stars >= 35) return { title: '🏆 冲刺先锋', next: 60, base: 35 };
+    if (stars >= 15) return { title: '🧮 消错魔法师', next: 35, base: 15 };
+    if (stars >= 5) return { title: '📐 解题小能手', next: 15, base: 5 };
+    return { title: '🌱 数学萌新', next: 5, base: 0 };
+  }
+  window.showToast = function (msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2800);
+  };
+  function formatNow() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function updateTopBarPills() {
+    const r = getRankInfo(state.stars);
+    document.getElementById('star-pill-btn').textContent = `⭐ ${state.stars} 颗星 · ${r.title.replace(/^[^\s]+\s/, '')}`;
+    document.getElementById('wb-pill-btn').textContent = `📕 错题本 (${state.wrongBook.length})`;
+    const pBtn = document.getElementById('phase-toggle-btn');
+    pBtn.textContent = state.phase === 'p1' ? `🚀 阶段二：期末冲刺 (剩${getDaysLeft()}天)` : '📘 返回阶段一：逐单元摸底';
+    pBtn.classList.toggle('active', state.phase === 'p2');
+    const cfg = getDsCfg();
+    const parBtn = document.getElementById('parent-cfg-btn');
+    parBtn.classList.toggle('cfg-on', Boolean(cfg.key));
+    parBtn.textContent = cfg.key ? '📊 家长学情(AI就绪)' : '📊 家长学情';
+  }
+
+  // ==================== DEEPSEEK CONFIG & CONFIRM-FIRST VISION ====================
   const DEFAULT_DS_CFG = { key: '', model: 'deepseek-flash', endpoint: 'https://api.deepseek.com/chat/completions' };
   function getDsCfg() {
     try { return { ...DEFAULT_DS_CFG, ...JSON.parse(localStorage.getItem(DS_CFG_KEY) || '{}') }; }
     catch (_) { return { ...DEFAULT_DS_CFG }; }
   }
-  function updateParentCfgBadge() {
-    const btn = document.getElementById('parent-cfg-btn');
-    const hasKey = Boolean(getDsCfg().key);
-    btn.classList.toggle('cfg-on', hasKey);
-    btn.textContent = hasKey ? '🟢 家长区(AI就绪)' : '⚙️ 家长区';
-  }
-  window.openParentModal = function () {
-    closeNumpad();
-    const c = getDsCfg();
-    document.getElementById('ds-key-input').value = c.key || '';
-    document.getElementById('ds-model-input').value = c.model || 'deepseek-flash';
-    document.getElementById('ds-endpoint-input').value = c.endpoint || DEFAULT_DS_CFG.endpoint;
-    const msg = document.getElementById('parent-test-msg'); msg.className = 'test-msg'; msg.textContent = '';
-    document.getElementById('parent-modal').classList.add('open');
-  };
-  window.closeParentModal = function () { document.getElementById('parent-modal').classList.remove('open'); };
   window.saveParentConfig = function () {
     const cfg = {
       key: document.getElementById('ds-key-input').value.trim(),
       model: document.getElementById('ds-model-input').value.trim() || 'deepseek-flash',
       endpoint: document.getElementById('ds-endpoint-input').value.trim() || DEFAULT_DS_CFG.endpoint
     };
+    const ed = document.getElementById('exam-date-input').value.trim();
+    if (ed) state.examDate = ed;
     localStorage.setItem(DS_CFG_KEY, JSON.stringify(cfg));
-    updateParentCfgBadge();
+    saveState();
+    updateTopBarPills();
     const m = document.getElementById('parent-test-msg');
-    m.className = 'test-msg show ok';
-    m.textContent = cfg.key ? '✅ 已加密保存在本机浏览器！' : '已清除 Key（离线功能照常使用）。';
-  };
-  window.clearParentConfig = function () {
-    localStorage.removeItem(DS_CFG_KEY);
-    document.getElementById('ds-key-input').value = '';
-    updateParentCfgBadge();
-    const m = document.getElementById('parent-test-msg');
-    m.className = 'test-msg show ok'; m.textContent = '已清除本机保存的 API Key。';
+    m.className = 'test-msg show ok'; m.textContent = '✅ 设置已保存到本机浏览器！';
   };
   window.testParentConfig = async function () {
     const key = document.getElementById('ds-key-input').value.trim();
@@ -150,227 +119,439 @@
     } catch (e) { m.className = 'test-msg show err'; m.textContent = '❌ 连接失败：' + e.message; }
   };
 
-  // ==================== STAR REWARD & HONOR BOOK ====================
-  window.calcExamStars = function calcExamStars(tier, score) {
-    if (score < 80) return 0;
-    if (tier === 'basic') return score === 100 ? 3 : score >= 90 ? 2 : 1;
-    return score === 100 ? 4 : score >= 90 ? 3 : 2;
+  // ==================== PARENT 1-PAGE DASHBOARD + BACKUP ====================
+  window.openParentModal = function () {
+    closeNumpad();
+    const allKps = window.MATH5A.SPRINT.getAllKps();
+    const okCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok').length;
+    const weakCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'weak').length;
+    const hmHtml = allKps.map(k => {
+      const st = state.kpStats[k.id];
+      const status = st ? st.status : 'untested';
+      const cls = status === 'ok' ? 'ok' : status === 'weak' ? 'weak' : status === 'fixing' ? 'fixing' : '';
+      const badge = status === 'ok' ? '✅ 已掌握' : status === 'weak' ? '⚠️ 薄弱' : status === 'fixing' ? '🔧 修复中' : '○ 未测';
+      const rate = st && st.attempts > 0 ? `${st.correct}/${st.attempts}对` : '';
+      return `<div class="hm-cell ${cls}"><div>${k.unitNum.replace('第', '').replace('单元', '')}·${k.name}</div><div style="font-size:11px;margin-top:2px;opacity:0.85;">${badge} ${rate}</div></div>`;
+    }).join('');
+
+    const recentWrongsHtml = state.wrongBook.length === 0
+      ? '<div style="font-size:13px;color:var(--muted);padding:10px;">目前活错题本已清空！</div>'
+      : state.wrongBook.slice(0, 6).map(w => `
+        <div class="wrong-card">
+          <div style="font-weight:800;font-size:13px;">[${w.reasonTag}] ${w.stem}</div>
+          <div style="font-size:12px;margin-top:3px;">填答：<span style="color:#DC2626;">${w.userAns}</span> ｜ 正确：<span style="color:#16A34A;">${w.correctAns}</span></div>
+          ${w.scratchImg ? `<img class="ink-thumb" src="${w.scratchImg}" alt="草稿笔迹">` : ''}
+        </div>
+      `).join('');
+
+    const cfg = getDsCfg();
+    document.getElementById('parent-modal-body').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">📊 家长学情一页看板 & 档案备份</h3>
+        <button class="secondary-btn" style="padding:7px 12px;" onclick="closeParentModal()">关闭</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <span class="tag ok">✅ 已掌握 ${okCnt} / ${allKps.length} 考点</span>
+        <span class="tag err">⚠️ 薄弱 ${weakCnt} 考点</span>
+        <span class="tag warn">📕 活错题本待消 ${state.wrongBook.length} 题</span>
+        <span class="tag blue">📅 距期末剩 ${getDaysLeft()} 天</span>
+      </div>
+      <strong style="font-size:14px;">🗺️ 全册 28 考点掌握热力图</strong>
+      <div class="heatmap-grid">${hmHtml}</div>
+
+      <strong style="font-size:14px;">📕 近期错题与手写草稿回看（最新 6 题）</strong>
+      <div style="margin-bottom:14px;">${recentWrongsHtml}</div>
+
+      <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:14px;padding:12px;margin-bottom:14px;">
+        <strong style="font-size:13.5px;">💾 学情数据防丢失备份（周末练完建议导出留存）</strong>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button class="primary-btn" style="padding:8px 14px;font-size:13px;" onclick="exportBackupJson()">⬇️ 导出学情档案 (.json)</button>
+          <label class="secondary-btn" style="padding:8px 14px;font-size:13px;cursor:pointer;">
+            ⬆️ 导入恢复档案
+            <input type="file" accept=".json" style="display:none;" onchange="importBackupJson(event)">
+          </label>
+        </div>
+      </div>
+
+      <details>
+        <summary style="cursor:pointer;font-weight:800;font-size:13.5px;color:#334155;">⚙️ 期末日期、DeepSeek Key 与试玩控制</summary>
+        <div style="margin-top:10px;">
+          <div class="field-group"><label>期末考试日期</label><input type="date" id="exam-date-input" value="${state.examDate}"></div>
+          <div class="field-group"><label>DeepSeek API Key（仅存本机）</label><input type="password" id="ds-key-input" value="${cfg.key || ''}" placeholder="sk-xxxxxxxxxxxxxxxx"></div>
+          <div class="field-group"><label>视觉模型名</label><input type="text" id="ds-model-input" value="${cfg.model || 'deepseek-flash'}"></div>
+          <div class="field-group"><label>API 地址</label><input type="text" id="ds-endpoint-input" value="${cfg.endpoint || DEFAULT_DS_CFG.endpoint}"></div>
+          <div class="test-msg" id="parent-test-msg"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button class="primary-btn" style="padding:8px 14px;font-size:13px;" onclick="saveParentConfig()">💾 保存配置</button>
+            <button class="secondary-btn" style="padding:8px 12px;font-size:13px;" onclick="testParentConfig()">🔌 测试连通</button>
+            <button class="secondary-btn" style="padding:8px 12px;font-size:13px;background:#FEF3C7;color:#92400E;" onclick="closeParentModal();fillDemoErrors()">⚡ 模拟80分进错题本</button>
+            <button class="secondary-btn" style="padding:8px 12px;font-size:13px;color:var(--err);" onclick="resetAllData()">🗑️ 清空重来</button>
+          </div>
+        </div>
+      </details>
+    `;
+    document.getElementById('parent-modal').classList.add('open');
   };
-  function getRankInfo(stars) {
-    if (stars >= 60) return { title: '👑 五上数学王者', next: null, base: 60 };
-    if (stars >= 35) return { title: '🏆 闯关先锋', next: 60, base: 35 };
-    if (stars >= 15) return { title: '🧮 思维魔法师', next: 35, base: 15 };
-    if (stars >= 5) return { title: '📐 解题小能手', next: 15, base: 5 };
-    return { title: '🌱 数学萌新', next: 5, base: 0 };
-  }
-  function updateStarPill() {
-    const r = getRankInfo(state.stars);
-    document.getElementById('star-pill-btn').textContent = `⭐ ${state.stars} 颗星 · ${r.title.replace(/^[^\s]+\s/, '')}`;
-  }
-  window.showToast = function (msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg; el.classList.add('show');
-    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2800);
+  window.closeParentModal = function () { document.getElementById('parent-modal').classList.remove('open'); };
+
+  window.exportBackupJson = function () {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `math5a_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    window.showToast('✅ 学情档案已导出下载！');
   };
-  function formatNow() {
-    const d = new Date();
-    const p = n => String(n).padStart(2, '0');
-    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  }
+  window.importBackupJson = function (ev) {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || typeof parsed !== 'object' || !parsed.kpStats) throw new Error('文件格式不对');
+        state = { ...state, ...parsed };
+        saveState();
+        updateTopBarPills();
+        renderPhaseView();
+        closeParentModal();
+        window.showToast('✅ 已成功恢复全部学情与错题本！');
+      } catch (e) { window.showToast('❌ 导入失败：' + e.message); }
+    };
+    reader.readAsText(f);
+  };
+  window.resetAllData = function () {
+    if (!confirm('确定清空全部学习档案、活错题本和星星吗？')) return;
+    state = { phase: 'p1', unitId: 'U1', tier: 'standard', examDate: state.examDate, stars: 0, repeatUnitStars: {}, awardedPapers: [], kpStats: {}, wrongBook: [], history: [], activeRun: null, pendingAi: null };
+    saveState();
+    updateTopBarPills();
+    closeParentModal();
+    renderPhaseView();
+    window.showToast('已全部重置');
+  };
+
+  // ==================== WRONG BOOK MODAL & HONOR MODAL ====================
+  window.openWrongBookModal = function () {
+    closeNumpad();
+    const nowDay = todayDay();
+    const listHtml = state.wrongBook.length === 0
+      ? '<div style="text-align:center;padding:24px;color:var(--muted);">🎉 活错题本空空如也！保持好状态去冲刺模拟考吧！</div>'
+      : state.wrongBook.map(w => {
+        const due = nowDay >= w.nextDueDay;
+        const badge = w.lastReviewDay === w.createdDay && w.nextDueDay > w.createdDay
+          ? '<span class="tag warn">⏳ 待隔天复查移出</span>'
+          : (due ? '<span class="tag err">🔥 可复练消错 (+2⭐)</span>' : '<span class="tag blue">待复查</span>');
+        return `<div class="wrong-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="tag">${findKpMeta(w.kp).unitNum} · ${findKpMeta(w.kp).name}</span>
+            ${badge}
+          </div>
+          <div style="font-weight:800;font-size:13.5px;margin-top:6px;">${w.stem}</div>
+          <div style="font-size:12.5px;margin-top:4px;">之前填答：<b style="color:#DC2626;">${w.userAns}</b> ｜ 正确：<b>${w.correctAns}</b>（${w.reasonTag}）</div>
+        </div>`;
+      }).join('');
+
+    document.getElementById('wb-modal-body').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;">📕 活错题本（共 ${state.wrongBook.length} 题）</h3>
+        <button class="secondary-btn" style="padding:7px 12px;" onclick="closeWrongBookModal()">关闭</button>
+      </div>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">
+        规则：做错或点「我不确定」会自动进来；重练时<b>自动换新数字</b>，当天做对先记订正，<b>隔天再来做对 1 次正式移出并奖 +2⭐</b>！
+      </p>
+      ${state.wrongBook.length > 0 ? `<button class="green-btn" style="width:100%;margin-bottom:12px;" onclick="closeWrongBookModal();startSprintRun('wrong_drill')">🔥 立刻换数重练错题本（最多12题）</button>` : ''}
+      <div>${listHtml}</div>
+    `;
+    document.getElementById('wb-modal').classList.add('open');
+  };
+  window.closeWrongBookModal = function () { document.getElementById('wb-modal').classList.remove('open'); };
+
   window.openHonorModal = function () {
     closeNumpad();
     const r = getRankInfo(state.stars);
     const pct = r.next ? Math.min(100, Math.round(((state.stars - r.base) / (r.next - r.base)) * 100)) : 100;
-    const nextTxt = r.next ? `再攒 ${r.next - state.stars} 颗星就能升级到下一称号！` : '🎉 已解锁全册最高荣誉「五上数学王者」！';
     const histHtml = state.history.length === 0
-      ? '<div style="text-align:center;color:var(--muted);padding:14px;font-size:13px;">还没有交卷记录，挑一个单元做套卷赢第一颗星吧！</div>'
-      : state.history.slice(0, 14).map(h => `
+      ? '<div style="text-align:center;color:var(--muted);padding:12px;font-size:13px;">还没有交卷记录，快去做一套诊断赢第一颗星吧！</div>'
+      : state.history.slice(0, 12).map(h => `
         <div class="hist-row">
-          <div><strong>${h.unitNum || '全册'} · ${h.tier === 'basic' ? '🌱 基础' : '🎯 标准'}第${h.seq}套</strong> <span style="color:var(--muted);font-size:12px;">${h.time}</span></div>
-          <div><b>${h.score}分</b> &nbsp; <span class="tag ${h.stars > 0 ? 'gold' : ''}">${h.stars > 0 ? `+${h.stars}⭐` : '继续加油'}</span></div>
+          <div><strong>${h.label}</strong> <span style="color:var(--muted);font-size:12px;">${h.time}</span></div>
+          <div><b>${h.score}分</b> &nbsp; <span class="tag gold">${h.stars > 0 ? `+${h.stars}⭐` : '继续加油'}</span></div>
         </div>
       `).join('');
     document.getElementById('honor-modal-body').innerHTML = `
-      <h3 style="margin:0 0 10px;">🏆 全册星星荣誉本</h3>
+      <h3 style="margin:0 0 10px;">🏆 星星荣誉本（倾斜奖励“补短板”）</h3>
       <div class="honor-hero">
         <div style="font-size:32px;font-weight:900;color:#B45309;">⭐ ${state.stars} 颗星</div>
         <div style="font-size:16px;font-weight:800;color:#78350F;margin-top:2px;">当前称号：${r.title}</div>
         <div class="honor-bar-bg"><div class="honor-bar-fill" style="width:${pct}%"></div></div>
-        <div style="font-size:12.5px;font-weight:700;color:#92400E;">${nextTxt}</div>
+        <div style="font-size:12.5px;font-weight:700;color:#92400E;">${r.next ? `再攒 ${r.next - state.stars} 颗星升级！` : '🎉 已解锁全册最高称号！'}</div>
       </div>
-      <strong style="font-size:14px;">⭐ 拿星规则（全册 8 个单元独立累计，每套新卷不刷分）</strong>
       <table class="rule-table">
-        <tr><th>分数档</th><th>🌱 基础巩固卷</th><th>🎯 校内标准卷</th></tr>
-        <tr><td>80 ～ 89 分</td><td>+1 ⭐</td><td>+2 ⭐</td></tr>
-        <tr><td>90 ～ 99 分</td><td>+2 ⭐</td><td>+3 ⭐</td></tr>
-        <tr><td>100 分满分</td><td>+3 ⭐</td><td>+4 ⭐</td></tr>
-        <tr><td>修补完该卷所有薄弱点</td><td colspan="2">额外奖励 +1 🌟 修补之星！</td></tr>
+        <tr><th>行为</th><th>星星奖励（越补短板越划算）</th></tr>
+        <tr><td>📕 隔天复查消灭 1 道错题本旧题</td><td><b>+2 ⭐</b> / 题（不设上限）</td></tr>
+        <tr><td>🎬 微闭环连对 3 题点亮绿灯</td><td><b>+2 🌟</b> 攻克短板星</td></tr>
+        <tr><td>🩺 期末冲刺卷 / 模拟考 80 分以上</td><td><b>+2 ～ +4 ⭐</b></td></tr>
+        <tr><td>🔁 已全绿单元重复刷卷</td><td>每单元封顶仅 <b>+1 ⭐</b>（鼓励去啃薄弱点）</td></tr>
       </table>
-      <strong style="font-size:14px;">📜 最近交卷记录（共 ${state.history.length} 次）</strong>
+      <strong style="font-size:14px;">📜 最近记录</strong>
       <div style="margin-top:8px;">${histHtml}</div>
-      <div style="text-align:right;margin-top:12px;">
-        <button class="primary-btn" style="padding:10px 22px;" onclick="closeHonorModal()">继续闯关拿星！</button>
-      </div>
+      <div style="text-align:right;margin-top:12px;"><button class="primary-btn" style="padding:10px 22px;" onclick="closeHonorModal()">继续冲刺！</button></div>
     `;
     document.getElementById('honor-modal').classList.add('open');
   };
   window.closeHonorModal = function () { document.getElementById('honor-modal').classList.remove('open'); };
 
-  // ==================== UNIT SWITCHER & STRIP ====================
-  function renderUnitNav() {
-    const u = curUnit();
-    document.getElementById('unit-pill-btn').textContent = `📚 ${u.num} · ${u.title} ▾`;
-    const strip = document.getElementById('unit-strip');
-    strip.innerHTML = UNIT_ORDER.map(uid => {
-      const unit = window.MATH5A.UNITS[uid];
-      const ses = state.unitSessions[uid];
-      const fixedCnt = ses && ses.fixedKps ? ses.fixedKps.length : 0;
-      const totKps = uid === 'U8' ? '全册' : `${fixedCnt}/${unit.kps.length}`;
-      const isMastered = uid !== 'U8' && fixedCnt >= unit.kps.length && unit.kps.length > 0;
-      const best = ses && ses.bestByTier ? Math.max(ses.bestByTier.basic || 0, ses.bestByTier.standard || 0) : 0;
-      const progTxt = isMastered ? '✅已通关' : (best > 0 ? `${best}分` : totKps);
+  // ==================== PHASE 1 & PHASE 2 VIEWS ====================
+  window.togglePhase = function () {
+    closeNumpad();
+    clearTimer();
+    state.phase = state.phase === 'p1' ? 'p2' : 'p1';
+    state.activeRun = null;
+    saveState();
+    updateTopBarPills();
+    renderPhaseView();
+  };
+
+  window.backToHub = function () {
+    clearTimer();
+    renderPhaseView();
+  };
+
+  function renderPhaseView() {
+    const isP1 = state.phase === 'p1';
+    document.getElementById('phase-1-wrap').style.display = isP1 ? 'block' : 'none';
+    document.getElementById('phase-2-wrap').style.display = isP1 ? 'none' : 'block';
+    document.getElementById('stage-2').classList.remove('active');
+    document.getElementById('stage-3').classList.remove('active');
+    if (isP1) {
+      renderUnitStrip();
+      renderStage1();
+      jumpStage(1);
+    } else {
+      renderSprintCenter();
+    }
+  }
+
+  function renderUnitStrip() {
+    document.getElementById('unit-strip').innerHTML = UNIT_ORDER.map(uid => {
+      const u = window.MATH5A.UNITS[uid];
+      const okCnt = u.kps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok').length;
+      const isMastered = okCnt >= u.kps.length;
       return `<button class="unit-chip ${uid === state.unitId ? 'active' : ''} ${isMastered ? 'mastered' : ''}" onclick="switchUnit('${uid}')">
-        <span>${unit.shortTitle}</span>
-        <span class="u-prog">${progTxt}</span>
+        <span>${u.shortTitle}</span>
+        <span class="u-prog">${isMastered ? '✅通关' : `${okCnt}/${u.kps.length}`}</span>
       </button>`;
     }).join('');
   }
 
-  window.openUnitDrawer = function () {
-    closeNumpad();
-    const grid = document.getElementById('unit-grid-modal');
-    grid.innerHTML = UNIT_ORDER.map(uid => {
-      const unit = window.MATH5A.UNITS[uid];
-      const ses = state.unitSessions[uid];
-      const fixedCnt = ses && ses.fixedKps ? ses.fixedKps.length : 0;
-      const isMastered = uid !== 'U8' && fixedCnt >= unit.kps.length && unit.kps.length > 0;
-      const bBest = ses && ses.bestByTier && ses.bestByTier.basic !== null ? `${ses.bestByTier.basic}分` : '未测';
-      const sBest = ses && ses.bestByTier && ses.bestByTier.standard !== null ? `${ses.bestByTier.standard}分` : '未测';
-      return `<button class="unit-tile ${uid === state.unitId ? 'active' : ''} ${isMastered ? 'mastered' : ''}" onclick="switchUnit('${uid}');closeUnitDrawer()">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span class="tag ${uid === state.unitId ? 'blue' : isMastered ? 'ok' : ''}">${unit.num}</span>
-          <span style="font-size:11.5px;color:#64748B;font-weight:700;">基础 ${bBest} · 标准 ${sBest}</span>
-        </div>
-        <h4>${unit.title}</h4>
-        <p>${unit.desc}</p>
-      </button>`;
-    }).join('');
-    document.getElementById('unit-modal').classList.add('open');
-  };
-  window.closeUnitDrawer = function () { document.getElementById('unit-modal').classList.remove('open'); };
-
   window.switchUnit = function (uid) {
-    if (!window.MATH5A.UNITS[uid]) return;
     closeNumpad();
+    clearTimer();
+    state.phase = 'p1';
     state.unitId = uid;
+    state.activeRun = null;
     saveState();
-    renderUnitNav();
-    renderStage1();
-    const ses = curSession();
-    document.getElementById('tab-2').classList.toggle('done', ses.preSubmitted);
-    document.getElementById('tab-3').classList.toggle('locked', !ses.preSubmitted);
-    jumpStage(1);
-    window.showToast(`📘 已切换到：${curUnit().num}《${curUnit().title}》`);
+    updateTopBarPills();
+    renderPhaseView();
+    window.showToast(`📘 已切换：${curUnit().num}《${curUnit().title}》`);
   };
 
-  // ==================== STAGE 1: WARMUP + LAUNCH ====================
   function renderStage1() {
     const u = curUnit();
-    const ses = curSession();
-    const b = ses.bestByTier.basic, s = ses.bestByTier.standard;
-    const bBadge = b !== null ? `最高 ${b}分 · 80+拿星` : '80+分赢1~3⭐';
-    const sBadge = s !== null ? `最高 ${s}分 · 星星加倍` : '80+分赢2~4⭐';
+    const qCntBasic = u.kps.length * (u.id === 'U3' || u.id === 'U4' ? 3 : 2);
+    const qCntStd = u.kps.length * 3;
     document.getElementById('stage-1').innerHTML = `
       ${u.renderWarmup()}
       <div class="start-tier-box">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <strong style="font-size:16px;">🚀 热身完成！选择一套【${u.num} · ${u.title}】试卷开始闯关：</strong>
-          <span class="tag gold">⭐ 80分以上即拿星 · 支持无限换新卷</span>
+          <strong style="font-size:16px;">🚀 开始【${u.num} · ${u.title}】单元诊断（按 ${u.kps.length} 个考点数动态出题）：</strong>
+          <span class="tag gold">每考点抽 2~3 题 · 每次重抽数字</span>
         </div>
-        <div class="tier-grid">
-          <button class="tier-launch basic" onclick="launchExam('basic')">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:16.5px;color:#166534;">🌱 基础巩固卷（推荐先做）</strong>
-              <span class="tag ok">${bBadge}</span>
-            </div>
-            <span style="font-size:13px;color:#475569;">10 道核心基础题，无绕弯陷阱，稳稳拿星建立信心 →</span>
+        <div class="tier-grid-3">
+          <button class="tier-launch basic" onclick="startUnitRun('${u.id}','basic')">
+            <strong style="font-size:15.5px;color:#166534;">🌱 基础诊断（${qCntBasic}题）</strong>
+            <span style="font-size:12.5px;color:#475569;">概念过关 + 基础计算，先稳住手感 →</span>
           </button>
-          <button class="tier-launch standard" onclick="launchExam('standard')">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:16.5px;color:#1E40AF;">🎯 校内标准卷（进阶排雷）</strong>
-              <span class="tag blue">${sBadge}</span>
-            </div>
-            <span style="font-size:13px;color:#475569;">10 道校内常规题，专抓高频易错陷阱，星星奖励更高 →</span>
+          <button class="tier-launch standard" onclick="startUnitRun('${u.id}','standard')">
+            <strong style="font-size:15.5px;color:#1E40AF;">🎯 校内标准（${qCntStd}题）</strong>
+            <span style="font-size:12.5px;color:#475569;">全考点典型陷阱+应用题，约12分钟 →</span>
+          </button>
+          <button class="tier-launch hard" onclick="startUnitRun('${u.id}','hard')">
+            <strong style="font-size:15.5px;color:#5B21B6;">🚀 拔高拓展（${qCntStd}题）</strong>
+            <span style="font-size:12.5px;color:#475569;">含思考题反推、复杂单位与变式 →</span>
           </button>
         </div>
       </div>
     `;
   }
 
-  window.launchExam = function (tier) {
-    const ses = curSession();
-    if (!ses.preSubmitted && ses.currentPaper.tier === tier && Object.keys(ses.preAnswers).length > 0) {
-      jumpStage(2);
-      return;
-    }
-    startFreshPaper(state.unitId, tier);
+  function renderSprintCenter() {
+    const allKps = window.MATH5A.SPRINT.getAllKps();
+    const okCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok').length;
+    const weakCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'weak').length;
+    const days = getDaysLeft();
+
+    document.getElementById('phase-2-wrap').innerHTML = `
+      <div class="sprint-hero">
+        <div>
+          <div style="font-size:13px;color:#94A3B8;">🎯 阶段二 · 西师大版五上期末冲刺中心（目标：1月中旬期末考）</div>
+          <h2 style="margin:4px 0;font-size:24px;">距离期末考还有 <span style="color:#FACC15;">${days}</span> 天 ｜ 已掌握 ${okCnt} / ${allKps.length} 个考点</h2>
+          <div style="font-size:13.5px;color:#CBD5E1;">活错题本待消灭：<b>${state.wrongBook.length}</b> 题 ｜ 薄弱红灯考点：<b>${weakCnt}</b> 个</div>
+        </div>
+        <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openParentModal()">📊 查看28考点热力图</button>
+      </div>
+
+      <div class="sprint-grid">
+        <button class="sprint-card" onclick="startSprintRun('checkup')">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag blue">第 1 步</span><span class="tag">28 题</span></div>
+          <h3>🩺 全册 28 考点大体检</h3>
+          <p>一次覆盖全书 7 个单元全部 28 个考点，生成完整热力图，看清「还差哪里」。</p>
+        </button>
+
+        <button class="sprint-card" onclick="startSprintRun('wrong_drill')">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag err">第 2 步 · 占60%时间</span><span class="tag gold">+2⭐/消错</span></div>
+          <h3>📕 清错题本 + 补短板</h3>
+          <p>优先重练错题本（${state.wrongBook.length}题，自动换新数字）+ 红/黄短板考点加权强化。</p>
+        </button>
+
+        <button class="sprint-card" onclick="startSprintRun('cross')">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag ok">第 3 步</span><span class="tag">10 题</span></div>
+          <h3>🧩 跨单元综合压轴</h3>
+          <p>专练单单元练不到的综合题：梯形割补、公顷×乘法、阶梯水费反求、重叠问题。</p>
+        </button>
+
+        <button class="sprint-card" onclick="startSprintRun('mock')">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag warn">第 4 步</span><span class="tag">20题 · 30分</span></div>
+          <h3>⏱️ 限时期末全真模拟考</h3>
+          <p>仿校内期末卷结构与 30 分钟倒计时，含交卷前「检查一遍」提醒，错题回流错题本。</p>
+        </button>
+      </div>
+    `;
+  }
+
+  // ==================== START RUNS ====================
+  let timerHandle = null;
+  function clearTimer() { if (timerHandle) { clearInterval(timerHandle); timerHandle = null; } }
+
+  function initRun(mode, unitId, tier, title, questions, timedSec = 0) {
+    clearTimer();
+    state.pendingAi = null;
+    state.activeRun = {
+      runId: `${mode}_${Date.now().toString(36)}`,
+      mode, unitId, tier, title, questions,
+      qIdx: 0, answers: {}, uncertain: {}, scratches: {}, aiReviews: {},
+      submitted: false, score: 0, earnedStars: 0, weakKps: [], wrongDetails: [],
+      activeKp: questions[0] ? questions[0].kp : 'U1_KP1',
+      postBank: {}, postAnswers: {}, kpChecked: {},
+      timedSec, remainingSec: timedSec
+    };
+    saveState();
+    enterExamWorkspace();
+  }
+
+  window.startUnitRun = function (uid, tier) {
+    state.phase = 'p1';
+    state.unitId = uid;
+    state.tier = tier;
+    renderUnitStrip();
+    const u = window.MATH5A.UNITS[uid];
+    const p = u.generatePaper(tier);
+    const tierTxt = tier === 'basic' ? '🌱 基础' : tier === 'hard' ? '🚀 拔高' : '🎯 标准';
+    initRun('unit', uid, tier, `${u.num}《${u.title}》· ${tierTxt}诊断（${p.questions.length}题）`, p.questions, 0);
   };
 
-  window.startFreshPaper = function (unitId, tier) {
-    closeNumpad();
-    state.unitId = unitId;
-    const ses = curSession();
-    ses.tier = tier;
-    ses.seqByTier[tier] = (ses.seqByTier[tier] || 0) + 1;
-    const paper = buildUnitPaper(unitId, tier, ses.seqByTier[tier], ses.lastPicks);
-    ses.currentPaper = paper;
-    ses.lastPicks = { ...ses.lastPicks, ...paper.picks };
-    ses.qIdx = 0;
-    ses.preAnswers = {};
-    ses.preSubmitted = false;
-    ses.lastEarnedStars = 0;
-    ses.weakKps = [];
-    ses.wrongDetails = [];
-    ses.postAnswers = {};
-    ses.kpChecked = {};
-    ses.scratches = {};
-    ses.aiReviews = {};
-    saveState();
-    renderUnitNav();
-    document.getElementById('tab-2').classList.remove('done');
-    document.getElementById('tab-3').classList.add('locked');
-    jumpStage(2);
-    window.showToast(`✨ 已生成「${curUnit().num} · ${tier === 'basic' ? '基础卷' : '标准卷'} 第 ${paper.seq} 套」！`);
+  window.startSprintRun = function (mode) {
+    state.phase = 'p2';
+    const S = window.MATH5A.SPRINT;
+    let pack;
+    if (mode === 'checkup') pack = S.generateCheckupPaper(state.kpStats);
+    else if (mode === 'wrong_drill') pack = S.generateWrongAndWeakPaper(state.wrongBook, state.kpStats);
+    else if (mode === 'cross') pack = S.generateCrossPaper();
+    else pack = S.generateMockExam();
+    initRun(mode, 'SPRINT', 'standard', pack.title, pack.questions, pack.timedSec || 0);
+  };
+
+  window.refreshCurrentPractice = function () {
+    const r = state.activeRun;
+    if (!r) return;
+    if (r.mode === 'unit') startUnitRun(r.unitId, r.tier);
+    else startSprintRun(r.mode);
+    window.showToast('🔄 已换出一组全新数字的新题！');
   };
 
   window.toggleTierSwitch = function () {
-    const ses = curSession();
-    const nextTier = ses.tier === 'basic' ? 'standard' : 'basic';
-    if (Object.keys(ses.preAnswers).length > 0 && !ses.preSubmitted) {
-      if (!confirm('切换到另一种难度将抽一套新卷，确定切换吗？')) return;
-    }
-    startFreshPaper(state.unitId, nextTier);
+    const r = state.activeRun;
+    if (!r || r.mode !== 'unit') return;
+    const next = r.tier === 'basic' ? 'standard' : r.tier === 'standard' ? 'hard' : 'basic';
+    startUnitRun(r.unitId, next);
   };
 
-  // ==================== STAGE NAVIGATION ====================
+  function enterExamWorkspace() {
+    document.getElementById('phase-1-wrap').style.display = state.phase === 'p1' ? 'block' : 'none';
+    document.getElementById('phase-2-wrap').style.display = 'none';
+    document.getElementById('stage-1').classList.remove('active');
+    document.getElementById('stage-3').classList.remove('active');
+    document.getElementById('stage-2').classList.add('active');
+    if (state.phase === 'p1') {
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 2));
+    }
+    const r = state.activeRun;
+    const tEl = document.getElementById('exam-timer-tag');
+    if (r && r.timedSec > 0) {
+      tEl.style.display = 'inline-flex';
+      updateTimerUi();
+      timerHandle = setInterval(() => {
+        if (!state.activeRun || state.activeRun.submitted) { clearTimer(); return; }
+        state.activeRun.remainingSec = Math.max(0, state.activeRun.remainingSec - 1);
+        updateTimerUi();
+        if (state.activeRun.remainingSec === 0) {
+          clearTimer();
+          window.showToast('⏱️ 模拟考时间到，正在交卷！');
+          window.submitCurrentRun(true);
+        }
+      }, 1000);
+    } else {
+      tEl.style.display = 'none';
+    }
+    renderExamQuestion();
+    requestAnimationFrame(resizeAndLoadActivePad);
+  }
+  function updateTimerUi() {
+    const s = state.activeRun ? state.activeRun.remainingSec : 0;
+    const mm = String(Math.floor(s / 60)).padStart(2, '0'), ss = String(s % 60).padStart(2, '0');
+    document.getElementById('exam-timer-tag').textContent = `⏱️ ${mm}:${ss}`;
+  }
+
   window.jumpStage = function (n) {
     closeNumpad();
-    const ses = curSession();
-    if (n === 3 && !ses.preSubmitted) {
-      window.showToast('请先完成第 ② 步的 10 道小测并交卷！');
-      n = 2;
+    if (n === 1) {
+      clearTimer();
+      document.getElementById('stage-2').classList.remove('active');
+      document.getElementById('stage-3').classList.remove('active');
+      document.getElementById('stage-1').classList.add('active');
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 1));
+      renderStage1();
+    } else if (n === 2) {
+      if (!state.activeRun || state.activeRun.mode !== 'unit' || state.activeRun.unitId !== state.unitId) {
+        startUnitRun(state.unitId, state.tier);
+      } else {
+        enterExamWorkspace();
+      }
+    } else if (n === 3) {
+      if (!state.activeRun || !state.activeRun.submitted) {
+        window.showToast('请先完成第 ② 步的诊断并交卷！');
+        return;
+      }
+      document.getElementById('stage-1').classList.remove('active');
+      document.getElementById('stage-2').classList.remove('active');
+      document.getElementById('stage-3').classList.add('active');
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 3));
+      renderStage3();
     }
-    [1, 2, 3].forEach(i => {
-      document.getElementById('stage-' + i).classList.toggle('active', i === n);
-      document.getElementById('tab-' + i).classList.toggle('active', i === n);
-    });
-    if (n === 1) renderStage1();
-    if (n === 2) { renderExamQuestion(); requestAnimationFrame(resizeAndLoadActivePad); }
-    if (n === 3) renderStage3();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // ==================== NUMERIC KEYPAD ====================
+  // ==================== NUMPAD & SCRATCHPAD ====================
   let padTarget = null;
   window.openNumpad = function (targetObj, labelText) {
     padTarget = targetObj;
@@ -387,16 +568,14 @@
     padTarget = null;
   };
   function getPadVal() {
-    if (!padTarget) return '';
-    const ses = curSession();
-    const store = padTarget.scope === 'pre' ? ses.preAnswers : ses.postAnswers;
+    if (!padTarget || !state.activeRun) return '';
+    const store = padTarget.scope === 'pre' ? state.activeRun.answers : state.activeRun.postAnswers;
     if (padTarget.stepKey) return (store[padTarget.qid] && store[padTarget.qid][padTarget.stepKey]) || '';
     return store[padTarget.qid] || '';
   }
   function setPadVal(v) {
-    if (!padTarget) return;
-    const ses = curSession();
-    const store = padTarget.scope === 'pre' ? ses.preAnswers : ses.postAnswers;
+    if (!padTarget || !state.activeRun) return;
+    const store = padTarget.scope === 'pre' ? state.activeRun.answers : state.activeRun.postAnswers;
     if (padTarget.stepKey) {
       if (!store[padTarget.qid]) store[padTarget.qid] = {};
       store[padTarget.qid][padTarget.stepKey] = v;
@@ -417,32 +596,25 @@
     setPadVal(cur);
   };
 
-  // ==================== SCRATCHPAD CANVAS ====================
   const padCanvas = document.getElementById('active-pad');
   const padCtx = padCanvas.getContext('2d');
   let padState = { drawing: false, pen: 'black', undoStack: [], lastX: 0, lastY: 0 };
-
   function resizeAndLoadActivePad() {
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
     const rect = padCanvas.parentElement.getBoundingClientRect();
-    const w = Math.max(300, Math.floor(rect.width)), h = 245;
+    const w = Math.max(300, Math.floor(rect.width)), h = 240;
     if (padCanvas.width !== w || padCanvas.height !== h) { padCanvas.width = w; padCanvas.height = h; }
-    padCtx.clearRect(0, 0, w, h);
-    padState.undoStack = [];
-    const saved = ses.scratches[q.id];
-    if (saved) {
-      const img = new Image();
-      img.onload = () => { padCtx.drawImage(img, 0, 0, w, h); };
-      img.src = saved;
-    }
+    padCtx.clearRect(0, 0, w, h); padState.undoStack = [];
+    const saved = r.scratches[q.id];
+    if (saved) { const img = new Image(); img.onload = () => padCtx.drawImage(img, 0, 0, w, h); img.src = saved; }
   }
   function saveActivePadSnapshot() {
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
     const tmp = document.createElement('canvas'); tmp.width = padCanvas.width; tmp.height = padCanvas.height;
     const tctx = tmp.getContext('2d'); tctx.fillStyle = '#FFFFFF'; tctx.fillRect(0, 0, tmp.width, tmp.height); tctx.drawImage(padCanvas, 0, 0);
-    ses.scratches[q.id] = tmp.toDataURL('image/png');
+    r.scratches[q.id] = tmp.toDataURL('image/png');
     saveState();
     document.getElementById('pad-hint-txt').textContent = '已自动留存本题手写稿 ✓';
   }
@@ -454,24 +626,24 @@
     });
   };
   window.undoActivePad = function () {
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
     if (!padState.undoStack.length) { clearActivePad(); return; }
     padCtx.putImageData(padState.undoStack.pop(), 0, 0);
     saveActivePadSnapshot();
-    if (!padState.undoStack.length) delete ses.scratches[q.id];
+    if (!padState.undoStack.length) delete r.scratches[q.id];
     saveState();
   };
   window.clearActivePad = function () {
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
     padCtx.clearRect(0, 0, padCanvas.width, padCanvas.height);
-    padState.undoStack = []; delete ses.scratches[q.id]; saveState();
+    padState.undoStack = []; delete r.scratches[q.id]; saveState();
     document.getElementById('pad-hint-txt').textContent = '笔迹自动留存，错题时可回看';
   };
   function padPos(e) {
-    const r = padCanvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * (padCanvas.width / r.width), y: (e.clientY - r.top) * (padCanvas.height / r.height) };
+    const rect = padCanvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) * (padCanvas.width / rect.width), y: (e.clientY - rect.top) * (padCanvas.height / rect.height) };
   }
   padCanvas.addEventListener('pointerdown', (e) => {
     e.preventDefault(); closeNumpad();
@@ -488,8 +660,7 @@
     if (!padState.drawing) return;
     e.preventDefault();
     const p = padPos(e);
-    padCtx.save();
-    padCtx.lineCap = 'round'; padCtx.lineJoin = 'round';
+    padCtx.save(); padCtx.lineCap = 'round'; padCtx.lineJoin = 'round';
     if (padState.pen === 'eraser') { padCtx.globalCompositeOperation = 'destination-out'; padCtx.lineWidth = 22; }
     else { padCtx.strokeStyle = padState.pen === 'red' ? '#DC2626' : '#0F172A'; padCtx.lineWidth = padState.pen === 'red' ? 3 : 2.8; }
     padCtx.beginPath(); padCtx.moveTo(padState.lastX, padState.lastY); padCtx.lineTo(p.x, p.y); padCtx.stroke();
@@ -500,7 +671,7 @@
     if (padState.drawing) { padState.drawing = false; saveActivePadSnapshot(); }
   }));
 
-  // ==================== DEEPSEEK VISION ====================
+  // ==================== AI CONFIRM-FIRST VISION ====================
   function isCanvasBlank(canvas) {
     const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
     for (let i = 3; i < px.length; i += 4) if (px[i] > 20) return false;
@@ -516,20 +687,20 @@
     const m = cleaned.match(/\{[\s\S]*\}/);
     if (m) { try { return JSON.parse(m[0]); } catch (_) {} }
     const nums = cleaned.match(/-?\d+(?:\.\d+)?/g);
-    if (nums && nums.length > 0) return { recognized_work: cleaned.slice(0, 120), final_number: Number(nums[nums.length - 1]), is_correct: null, reason: '' };
+    if (nums && nums.length > 0) return { recognized_work: cleaned.slice(0, 120), final_number: Number(nums[nums.length - 1]), reason: '' };
     return null;
   }
   window.recognizeActivePad = async function () {
     const cfg = getDsCfg();
     const box = document.getElementById('ai-status-box');
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
-    if (!cfg.key) { box.className = 'ai-status show err'; box.textContent = '尚未填入 DeepSeek API Key，请点右上角「⚙️ 家长区」配置（不影响使用下方数字键盘）。'; return; }
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
+    if (!cfg.key) { box.className = 'ai-status show err'; box.textContent = '尚未填入 DeepSeek Key，请点右上角「📊 家长学情」配置（离线可用数字键盘）。'; return; }
     if (isCanvasBlank(padCanvas)) { box.className = 'ai-status show err'; box.textContent = '演草纸还是空的，先写算式再识图！'; return; }
     const btn = document.getElementById('ai-solve-btn'); btn.disabled = true;
     box.className = 'ai-status show wait'; box.textContent = `🤖 正在调用 ${cfg.model} 识别手写算式...`;
     try {
-      const prompt = `你是小学五年级数学阅卷助手。题目：「${q.stem}」（标准答案：${q.answer}）。请识别图片中孩子手写的算式和最终结果，只输出JSON（不要Markdown包裹）：{"recognized_work":"算式文本","final_number":数字或null,"is_correct":true或false,"reason":"若错请用1句温柔的话指出错在哪里"}`;
+      const prompt = `你是小学五年级数学阅卷助手。题目：「${q.stem}」（标准答案：${q.answer}）。请识别图片中孩子手写的算式和最终结果，只输出JSON：{"recognized_work":"算式文本","final_number":数字或null,"reason":"若过程或结果有错用1句温柔的话指出错在哪步"}`;
       const callApi = async (useJsonFormat) => {
         const body = { model: cfg.model, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: exportActivePadWhite() } }] }], max_tokens: 1200, temperature: 0.1 };
         if (useJsonFormat) body.response_format = { type: 'json_object' };
@@ -541,64 +712,91 @@
       const data = await resp.json();
       const msg = (data.choices && data.choices[0] && data.choices[0].message) || {};
       const parsed = parseVisionJson((msg.content || '').trim() || (msg.reasoning_content || '').trim());
-      if (!parsed) throw new Error('模型未返回有效算式结果');
-      ses.aiReviews[q.id] = parsed;
-      if (parsed.final_number !== null && parsed.final_number !== undefined && !Number.isNaN(Number(parsed.final_number))) {
-        const val = String(parsed.final_number);
-        if (q.type === 'number') ses.preAnswers[q.id] = val;
-        else if (q.type === 'steps') { if (!ses.preAnswers[q.id]) ses.preAnswers[q.id] = {}; ses.preAnswers[q.id].final = val; }
-        renderExamQuestion();
-      }
+      if (!parsed) throw new Error('未识别出有效算式');
+      r.aiReviews[q.id] = parsed;
+      state.pendingAi = { qid: q.id, val: parsed.final_number, work: parsed.recognized_work || '算式', reason: parsed.reason || '' };
       saveState();
-      const b2 = document.getElementById('ai-status-box');
-      b2.className = 'ai-status show ok';
-      b2.innerHTML = `✨ 识别到：<code>${parsed.recognized_work || '算式'}</code>` + (parsed.final_number != null ? ` → 已填入 <b>${parsed.final_number}</b>` : '');
+      renderAiStatusBox(q);
     } catch (err) {
       box.className = 'ai-status show err';
       box.textContent = '❌ 识别失败：' + err.message;
     } finally { btn.disabled = false; }
   };
 
-  // ==================== STAGE 2 RENDERING ====================
+  function renderAiStatusBox(q) {
+    const box = document.getElementById('ai-status-box');
+    const p = state.pendingAi;
+    if (p && p.qid === q.id && p.val !== null && p.val !== undefined && !Number.isNaN(Number(p.val))) {
+      box.className = 'ai-status show ok';
+      box.innerHTML = `
+        <div>🤖 识别算式：<code>${p.work}</code> → 结果：<b style="font-size:16px;color:#2563EB;">${p.val}</b>，对吗？</div>
+        <div class="ai-confirm-bar">
+          <button class="green-btn" style="padding:6px 12px;font-size:12.5px;" onclick="confirmAiFill('${q.id}')">✓ 确认填入答案</button>
+          <button class="secondary-btn" style="padding:6px 12px;font-size:12.5px;" onclick="dismissAiFill()">✏️ 我自己改</button>
+        </div>
+      `;
+      return;
+    }
+    const rev = state.activeRun && state.activeRun.aiReviews[q.id];
+    if (rev) {
+      box.className = 'ai-status show ok';
+      box.innerHTML = `✨ 已留存识别：<code>${rev.recognized_work || ''}</code>`;
+    } else { box.className = 'ai-status'; box.textContent = ''; }
+  }
+  window.confirmAiFill = function (qid) {
+    const r = state.activeRun, p = state.pendingAi;
+    if (!r || !p || p.qid !== qid) return;
+    const q = r.questions.find(x => x.id === qid);
+    if (!q) return;
+    const val = String(p.val);
+    if (q.type === 'number') r.answers[qid] = val;
+    else if (q.type === 'steps') { if (!r.answers[qid]) r.answers[qid] = {}; r.answers[qid].final = val; }
+    state.pendingAi = null;
+    saveState();
+    renderExamQuestion();
+    window.showToast(`已确认填入 ${val} ✓`);
+  };
+  window.dismissAiFill = function () {
+    state.pendingAi = null;
+    const r = state.activeRun;
+    if (r) renderAiStatusBox(r.questions[r.qIdx]);
+  };
+
+  // ==================== EXAM WORKSPACE RENDERING ====================
   function isQAnswered(q, ans) {
     if (ans === undefined || ans === null) return false;
     if (q.type === 'steps') return q.steps.every(st => ans[st.key] !== undefined && String(ans[st.key]).trim() !== '');
     return String(ans).trim() !== '';
   }
-  function getKpName(kpId) {
-    const kp = curUnit().kps.find(k => k.id === kpId);
-    return kp ? (kp.displayName || kp.name) : kpId;
-  }
+
   function renderExamMeta() {
-    const ses = curSession();
-    const qs = ses.currentPaper.questions;
-    const answeredCount = qs.filter(q => isQAnswered(q, ses.preAnswers[q.id])).length;
-    const tierBadge = document.getElementById('exam-tier-tag');
-    const paperSeq = ses.currentPaper.seq || 1;
-    tierBadge.textContent = ses.tier === 'basic' ? `🌱 基础卷·第${paperSeq}套` : `🎯 标准卷·第${paperSeq}套`;
-    tierBadge.className = 'tag ' + (ses.tier === 'basic' ? 'ok' : 'blue');
-    document.getElementById('exam-progress-tag').textContent = `已答 ${answeredCount} / 10`;
+    const r = state.activeRun; if (!r) return;
+    const qs = r.questions, tot = qs.length;
+    const ansCnt = qs.filter(q => isQAnswered(q, r.answers[q.id])).length;
+    document.getElementById('exam-tier-tag').textContent = r.title;
+    document.getElementById('exam-progress-tag').textContent = `已答 ${ansCnt} / ${tot}`;
+    document.getElementById('switch-diff-btn').style.display = r.mode === 'unit' ? 'inline-block' : 'none';
     document.getElementById('q-dots').innerHTML = qs.map((q, idx) => {
-      const cls = ['q-dot', idx === ses.qIdx ? 'current' : '', isQAnswered(q, ses.preAnswers[q.id]) ? 'answered' : ''].filter(Boolean).join(' ');
+      const cls = ['q-dot', idx === r.qIdx ? 'current' : '', r.uncertain[q.id] ? 'uncertain' : isQAnswered(q, r.answers[q.id]) ? 'answered' : ''].filter(Boolean).join(' ');
       return `<button class="${cls}" onclick="jumpQ(${idx})">${idx + 1}</button>`;
     }).join('');
-    document.getElementById('exam-center-stat').textContent = `第 ${ses.qIdx + 1} / 10 题`;
-    document.getElementById('prev-q-btn').disabled = (ses.qIdx === 0);
-    document.getElementById('next-or-submit-wrap').innerHTML = ses.qIdx === 9
-      ? `<button class="green-btn" onclick="submitPreTest()">✅ 交卷生成诊断报告</button>`
+    document.getElementById('exam-center-stat').textContent = `第 ${r.qIdx + 1} / ${tot} 题`;
+    document.getElementById('prev-q-btn').disabled = (r.qIdx === 0);
+    document.getElementById('next-or-submit-wrap').innerHTML = r.qIdx === tot - 1
+      ? `<button class="green-btn" onclick="submitCurrentRun(false)">✅ 交卷生成诊断报告</button>`
       : `<button class="primary-btn" onclick="moveQ(1)">下一题 ➡</button>`;
   }
 
   function renderExamQuestion() {
-    const ses = curSession();
-    const q = ses.currentPaper.questions[ses.qIdx];
-    const ans = ses.preAnswers[q.id];
+    const r = state.activeRun; if (!r) return;
+    const q = r.questions[r.qIdx];
+    const ans = r.answers[q.id];
     const pane = document.getElementById('q-pane');
     let inputHtml = '';
     if (q.type === 'number') {
       const val = ans || '';
       inputHtml = `<div class="ans-box"><span style="font-weight:800;margin-right:10px;">填写答案：</span>
-        <button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}" onclick="openNumpad({scope:'pre',qid:'${q.id}',elId:'slot-${q.id}'}, '第 ${ses.qIdx + 1} 题答案')">${val || '点此填数字'}</button>
+        <button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}" onclick="openNumpad({scope:'pre',qid:'${q.id}',elId:'slot-${q.id}'}, '第 ${r.qIdx + 1} 题答案')">${val || '点此填数字'}</button>
         <span style="font-weight:800;margin-left:8px;">${q.unit || ''}</span></div>`;
     } else if (q.type === 'steps') {
       const obj = ans || {};
@@ -608,59 +806,61 @@
           <button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}-${st.key}" onclick="openNumpad({scope:'pre',qid:'${q.id}',stepKey:'${st.key}',elId:'slot-${q.id}-${st.key}'}, '${st.label}')">${val || '点此填数字'}</button>
           <span>${st.unit || ''}</span></div>`;
       }).join('')}</div>`;
-    } else if (q.type === 'tf') {
-      inputHtml = `<div class="ans-box"><div class="choice-grid">${['对', '错'].map(v => `
-        <button class="choice-pill ${ans === v ? 'selected' : ''}" onclick="pickChoice('${q.id}','${v}')">${v === '对' ? '✓ 对（正确）' : '✕ 错（错误）'}</button>`).join('')}</div></div>`;
     } else if (q.type === 'choice') {
       inputHtml = `<div class="ans-box"><div class="choice-grid">${q.options.map(op => `
         <button class="choice-pill ${ans === op.k ? 'selected' : ''}" onclick="pickChoice('${q.id}','${op.k}')">${op.label}</button>`).join('')}</div></div>`;
     }
 
     const svgHtml = q.svgSpec && window.SVG_BUILDERS[q.svgSpec.kind] ? window.SVG_BUILDERS[q.svgSpec.kind](q.svgSpec) : '';
+    const isUnc = Boolean(r.uncertain[q.id]);
     pane.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="tag blue">第 ${ses.qIdx + 1} 题 · ${q.section}</span>
-        <span class="tag">${getKpName(q.kp)}</span>
+        <span class="tag blue">第 ${r.qIdx + 1} 题 · ${q.section}</span>
+        <span class="tag">${findKpMeta(q.kp).name}</span>
       </div>
       <div class="q-stem">${q.stem}</div>
       ${svgHtml ? `<div class="q-svg-box">${svgHtml}</div>` : ''}
       ${inputHtml}
+      <div class="uncertain-row">
+        <button class="uncertain-btn ${isUnc ? 'on' : ''}" onclick="toggleUncertain('${q.id}')">
+          ${isUnc ? '🤔 已标记不确定（交卷进错题本防假会）' : '🤔 我不确定（蒙的也进错题本）'}
+        </button>
+      </div>
     `;
-    const aiBox = document.getElementById('ai-status-box');
-    const rev = ses.aiReviews[q.id];
-    if (rev) {
-      aiBox.className = 'ai-status show ok';
-      aiBox.innerHTML = `✨ AI 已识别算式：<code>${rev.recognized_work || ''}</code>`;
-    } else { aiBox.className = 'ai-status'; aiBox.textContent = ''; }
+    renderAiStatusBox(q);
     renderExamMeta();
   }
 
+  window.toggleUncertain = function (qid) {
+    const r = state.activeRun; if (!r) return;
+    r.uncertain[qid] = !r.uncertain[qid];
+    saveState();
+    renderExamQuestion();
+  };
   window.pickChoice = function (qid, val) {
     closeNumpad();
-    curSession().preAnswers[qid] = val;
+    state.activeRun.answers[qid] = val;
     saveState();
     renderExamQuestion();
   };
   window.jumpQ = function (idx) {
     closeNumpad();
-    curSession().qIdx = Math.max(0, Math.min(9, idx));
+    const r = state.activeRun; if (!r) return;
+    r.qIdx = Math.max(0, Math.min(r.questions.length - 1, idx));
     saveState();
     renderExamQuestion();
     resizeAndLoadActivePad();
   };
-  window.moveQ = function (delta) { window.jumpQ(curSession().qIdx + delta); };
+  window.moveQ = function (delta) { window.jumpQ(state.activeRun.qIdx + delta); };
 
-  // ==================== GRADING & STAGE 3 MICRO-LOOP ====================
+  // ==================== GRADING & LIVING WRONG BOOK ====================
   function nearlyEqual(a, b) {
     const na = Number(String(a).trim()), nb = Number(String(b).trim());
     return !Number.isNaN(na) && !Number.isNaN(nb) && Math.abs(na - nb) < 0.011;
   }
   function gradeQuestion(q, ans) {
     if (!isQAnswered(q, ans)) return false;
-    if (q.type === 'steps') {
-      // Check ALL sub-steps so e.g. U2 (col, row) requires BOTH col AND row right!
-      return q.steps.every(st => nearlyEqual(ans[st.key], st.expected));
-    }
+    if (q.type === 'steps') return q.steps.every(st => nearlyEqual(ans[st.key], st.expected));
     if (q.type === 'number') return nearlyEqual(ans, q.answer);
     return String(ans).trim() === String(q.answer).trim();
   }
@@ -674,152 +874,194 @@
     return `${q.answer}${q.unit ? ' ' + q.unit : ''}`;
   }
 
-  window.submitPreTest = function () {
-    closeNumpad();
-    const ses = curSession();
-    const qs = ses.currentPaper.questions;
-    const unans = qs.filter(q => !isQAnswered(q, ses.preAnswers[q.id])).map((q, i) => i + 1);
-    if (unans.length > 0 && !confirm(`还有 ${unans.length} 题没填（未填题会按错题诊断），确定现在交卷吗？`)) return;
-
-    let okCnt = 0;
-    const weakSet = new Set();
-    const wrongs = [];
-    qs.forEach((q, idx) => {
-      const ok = gradeQuestion(q, ses.preAnswers[q.id]);
-      if (ok) okCnt++;
-      else {
-        weakSet.add(q.kp);
-        wrongs.push({
-          idx: idx + 1, qid: q.id, kp: q.kp, stem: q.stem,
-          userStr: formatUserAns(q, ses.preAnswers[q.id]),
-          correctStr: formatCorrectAns(q),
-          diagnosis: q.diag,
-          scratchImg: ses.scratches[q.id] || null,
-          aiReview: ses.aiReviews[q.id] || null
-        });
-      }
+  function addOrUpdateWrongBook(q, userStr, correctStr, scratchImg, reasonTag) {
+    const nowDay = todayDay();
+    const uid = findKpMeta(q.kp).unitId;
+    const exist = state.wrongBook.find(w => w.kp === q.kp && w.templateId === q.templateId);
+    if (exist) {
+      exist.stem = q.stem; exist.userAns = userStr; exist.correctAns = correctStr;
+      exist.diag = q.diag; exist.scratchImg = scratchImg || exist.scratchImg;
+      exist.createdDay = nowDay; exist.lastReviewDay = null; exist.nextDueDay = nowDay + 1;
+      exist.reasonTag = reasonTag;
+      return;
+    }
+    state.wrongBook.unshift({
+      id: `WB_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      unitId: uid, kp: q.kp, templateId: q.templateId,
+      stem: q.stem, userAns: userStr, correctAns: correctStr, diag: q.diag,
+      scratchImg: scratchImg || null,
+      createdDay: nowDay, lastReviewDay: null, nextDueDay: nowDay + 1, reasonTag
     });
-
-    const finalScore = okCnt * 10;
-    ses.score = finalScore;
-    ses.weakKps = [...weakSet];
-    ses.wrongDetails = wrongs;
-    ses.preSubmitted = true;
-
-    const unitKps = curUnit().kps.map(k => k.id);
-    if (state.unitId !== 'U8') {
-      unitKps.forEach(k => {
-        if (!weakSet.has(k) && qs.some(q => q.kp === k) && !ses.fixedKps.includes(k)) ses.fixedKps.push(k);
-      });
-    }
-
-    if (ses.bestByTier[ses.tier] === null || finalScore > ses.bestByTier[ses.tier]) {
-      ses.bestByTier[ses.tier] = finalScore;
-    }
-
-    // Award 80+ stars once per unique paperId
-    let earnedNow = 0;
-    const pid = ses.currentPaper.paperId;
-    if (!state.awardedPapers.includes(pid)) {
-      earnedNow = window.calcExamStars(ses.tier, finalScore);
-      state.awardedPapers.push(pid);
-      if (earnedNow > 0) state.stars += earnedNow;
-      state.history.unshift({
-        time: formatNow(), unitId: state.unitId, unitNum: curUnit().num,
-        tier: ses.tier, seq: ses.currentPaper.seq || 1,
-        score: finalScore, stars: earnedNow
-      });
-      if (state.history.length > 50) state.history.length = 50;
-    }
-    ses.lastEarnedStars = earnedNow;
-    ses.activeKp = ses.weakKps[0] || (qs[0] && qs[0].kp) || unitKps[0];
-    saveState();
-
-    updateStarPill();
-    renderUnitNav();
-    document.getElementById('tab-2').classList.add('done');
-    document.getElementById('tab-3').classList.remove('locked');
-    jumpStage(3);
-    if (earnedNow > 0) window.showToast(`🎉 太棒了！${finalScore}分获得 +${earnedNow} 颗星星 ⭐！`);
-    else if (finalScore < 80) window.showToast('查漏补缺后换套新卷冲 80 分拿星星！');
-  };
-
-  function getPostQuestionsForKp(kpId) {
-    const ses = curSession();
-    const round = ses.postRoundByKp[kpId] || 0;
-    const cacheKey = `${kpId}_${round}`;
-    if (!ses.postBankCache[cacheKey]) {
-      ses.postBankCache[cacheKey] = curUnit().generateMicroPostPair(kpId, round);
-      saveState();
-    }
-    return ses.postBankCache[cacheKey];
   }
 
-  window.switchMicroKp = function (kpId) {
+  window.submitCurrentRun = function (forceAuto) {
     closeNumpad();
-    curSession().activeKp = kpId;
-    saveState();
-    renderStage3();
-  };
+    const r = state.activeRun; if (!r) return;
+    const qs = r.questions, tot = qs.length;
+    const unansCnt = qs.filter(q => !isQAnswered(q, r.answers[q.id])).length;
+    if (!forceAuto) {
+      if (r.mode === 'mock' && !confirm(`考场检查提醒：还有 ${unansCnt} 题未填写。请确认是否已检查一遍并正式交卷？`)) return;
+      if (r.mode !== 'mock' && unansCnt > 0 && !confirm(`还有 ${unansCnt} 题未填（未填会进入错题本），确定交卷吗？`)) return;
+    }
+    clearTimer();
 
-  window.refreshSingleKpPair = function (kpId) {
-    closeNumpad();
-    const ses = curSession();
-    ses.postRoundByKp[kpId] = (ses.postRoundByKp[kpId] || 0) + 1;
-    ses.kpChecked[kpId] = false;
-    const pair = getPostQuestionsForKp(kpId);
-    pair.forEach(q => { delete ses.postAnswers[q.id]; });
-    saveState();
-    renderStage3();
-    window.showToast('🔄 已换出 2 道新变式题，再试一次！');
-  };
+    const nowDay = todayDay();
+    let okCnt = 0, clearedWrongStars = 0;
+    const weakSet = new Set();
+    const wrongs = [];
 
-  window.pickMicroChoice = function (qid, val) {
-    closeNumpad();
-    curSession().postAnswers[qid] = val;
-    saveState();
-    renderStage3();
-  };
+    qs.forEach((q, idx) => {
+      const ok = gradeQuestion(q, r.answers[q.id]);
+      const isUnc = Boolean(r.uncertain[q.id]);
+      const st = state.kpStats[q.kp] || { attempts: 0, correct: 0, status: 'untested', lastSeenDay: nowDay };
+      st.attempts += 1;
+      st.lastSeenDay = nowDay;
 
-  window.checkSingleKpPass = function (kpId) {
-    closeNumpad();
-    const ses = curSession();
-    const pair = getPostQuestionsForKp(kpId);
-    ses.kpChecked[kpId] = true;
-    const allRight = pair.every(q => gradeQuestion(q, ses.postAnswers[q.id]));
-    let repairBonus = false;
-    if (allRight && !ses.fixedKps.includes(kpId)) {
-      ses.fixedKps.push(kpId);
-      const pid = ses.currentPaper.paperId;
-      const allWeakFixed = ses.weakKps.length > 0 && ses.weakKps.every(k => ses.fixedKps.includes(k));
-      if (allWeakFixed && !state.awardedRepairs.includes(pid)) {
-        state.awardedRepairs.push(pid);
-        state.stars += 1;
-        repairBonus = true;
+      if (ok && !isUnc) {
+        okCnt++;
+        st.correct += 1;
+        if (st.status === 'untested') st.status = 'ok';
+        // Check if this cleared an active wrong-book entry!
+        if (q.fromWrongId) {
+          const wIdx = state.wrongBook.findIndex(w => w.id === q.fromWrongId);
+          if (wIdx >= 0) {
+            const wb = state.wrongBook[wIdx];
+            if (nowDay > wb.createdDay) {
+              state.wrongBook.splice(wIdx, 1);
+              clearedWrongStars += 2;
+            } else {
+              wb.lastReviewDay = nowDay;
+              wb.nextDueDay = nowDay + 1;
+            }
+          }
+        }
+      } else {
+        if (ok && isUnc) okCnt++; // 算分数时按答对算，但因为不确定依然进错题本！
+        st.status = 'weak';
+        weakSet.add(q.kp);
+        const uStr = formatUserAns(q, r.answers[q.id]);
+        const cStr = formatCorrectAns(q);
+        const reasonTag = ok && isUnc ? '不确定(防假会)' : '做错';
+        addOrUpdateWrongBook(q, uStr, cStr, r.scratches[q.id] || null, reasonTag);
+        wrongs.push({
+          idx: idx + 1, qid: q.id, kp: q.kp, stem: q.stem,
+          userStr: uStr, correctStr: cStr, diag: q.diag,
+          scratchImg: r.scratches[q.id] || null, reasonTag
+        });
+      }
+      state.kpStats[q.kp] = st;
+    });
+
+    const finalScore = Math.round((okCnt / tot) * 100);
+    r.score = finalScore;
+    r.weakKps = [...weakSet];
+    r.wrongDetails = wrongs;
+    r.submitted = true;
+    r.activeKp = r.weakKps[0] || (qs[0] && qs[0].kp);
+
+    // Tilted star award
+    let earnedNow = clearedWrongStars;
+    if (!state.awardedPapers.includes(r.runId) && finalScore >= 80) {
+      state.awardedPapers.push(r.runId);
+      if (r.mode === 'unit') {
+        const u = window.MATH5A.UNITS[r.unitId];
+        const allOk = u.kps.every(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok');
+        if (allOk) {
+          const prevRep = state.repeatUnitStars[r.unitId] || 0;
+          if (prevRep < 1) { earnedNow += 1; state.repeatUnitStars[r.unitId] = prevRep + 1; }
+        } else {
+          earnedNow += (finalScore === 100 ? 3 : finalScore >= 90 ? 2 : 1);
+        }
+      } else {
+        earnedNow += (finalScore === 100 ? 4 : finalScore >= 90 ? 3 : 2);
       }
     }
+    r.earnedStars = earnedNow;
+    state.stars += earnedNow;
+    state.history.unshift({ time: formatNow(), label: r.title, score: finalScore, stars: earnedNow });
+    if (state.history.length > 50) state.history.length = 50;
     saveState();
-    updateStarPill();
-    renderUnitNav();
+
+    updateTopBarPills();
+    if (state.phase === 'p1') renderUnitStrip();
+    document.getElementById('stage-2').classList.remove('active');
+    document.getElementById('stage-3').classList.add('active');
+    if (state.phase === 'p1') {
+      document.getElementById('tab-2').classList.add('done');
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 3));
+    }
     renderStage3();
-    if (repairBonus) window.showToast('🌟 全部错题缺口修补完成，额外奖励 +1 颗修补之星！');
-    else if (allRight) window.showToast('🎉 本考点 2 题全对，已点亮绿灯！');
-    else window.showToast('有 1 题没对哦，看看红框提示或点「再换 2 道新题」巩固！');
+    if (earnedNow > 0) window.showToast(`🎉 ${finalScore}分，赢得 +${earnedNow} 颗星星 ⭐！`);
+  };
+
+  // ==================== STAGE 3: TARGETED MICRO-LOOP (3 CONSECUTIVE RIGHT) ====================
+  function getPostSetForKp(kpId) {
+    const r = state.activeRun;
+    if (!r.postBank[kpId]) {
+      const meta = findKpMeta(kpId);
+      r.postBank[kpId] = window.MATH5A.UNITS[meta.unitId].generatePostSet(kpId, 3);
+      saveState();
+    }
+    return r.postBank[kpId];
+  }
+  window.switchMicroKp = function (kpId) {
+    closeNumpad();
+    state.activeRun.activeKp = kpId;
+    saveState();
+    renderStage3();
+  };
+  window.refreshSingleKpPair = function (kpId) {
+    closeNumpad();
+    const r = state.activeRun;
+    const meta = findKpMeta(kpId);
+    r.postBank[kpId] = window.MATH5A.UNITS[meta.unitId].generatePostSet(kpId, 3);
+    r.kpChecked[kpId] = false;
+    r.postBank[kpId].forEach(q => { delete r.postAnswers[q.id]; });
+    saveState();
+    renderStage3();
+    window.showToast('🔄 已换出 3 道全新数字变式题！');
+  };
+  window.pickMicroChoice = function (qid, val) {
+    closeNumpad();
+    state.activeRun.postAnswers[qid] = val;
+    saveState();
+    renderStage3();
+  };
+  window.checkSingleKpPass = function (kpId) {
+    closeNumpad();
+    const r = state.activeRun;
+    const set3 = getPostSetForKp(kpId);
+    r.kpChecked[kpId] = true;
+    const allRight = set3.every(q => gradeQuestion(q, r.postAnswers[q.id]));
+    let bonus = 0;
+    if (allRight) {
+      const st = state.kpStats[kpId] || { attempts: 0, correct: 0, status: 'weak', lastSeenDay: todayDay() };
+      if (st.status !== 'ok') {
+        st.status = 'ok';
+        bonus = 2;
+        state.stars += bonus;
+      }
+      state.kpStats[kpId] = st;
+    }
+    saveState();
+    updateTopBarPills();
+    if (state.phase === 'p1') renderUnitStrip();
+    renderStage3();
+    if (bonus > 0) window.showToast(`🌟 连续做对 3 题通关！奖励 +${bonus} 颗攻克短板星！`);
+    else if (allRight) window.showToast('✅ 3 题全对，巩固成功！');
+    else window.showToast('有题没对哦，看看红框提示后点「换 3 道新题」再闯关！');
   };
 
   function buildVideoPlayerHTML(kp) {
     const v = kp.video;
-    const embedSrc = `https://player.bilibili.com/player.html?bvid=${v.bvid}&cid=${v.cid}&page=1&high_quality=1&danmaku=0&as_wide=1&autoplay=0`;
+    if (!v) return '';
+    const embedSrc = `https://player.bilibili.com/player.html?bvid=${v.bvid}${v.cid ? '&cid=' + v.cid : ''}&page=1&high_quality=1&danmaku=0&as_wide=1&autoplay=0`;
     const biliUrl = `https://www.bilibili.com/video/${v.bvid}`;
-    const searchUrl = `https://search.bilibili.com/all?keyword=${encodeURIComponent('人教版五年级上册 ' + kp.name)}`;
     return `
       <div class="video-box">
         <div class="video-head">
           <div><strong style="font-size:14px;">📺 ${v.title}</strong> <span class="tag blue">⏱️ ${v.duration}</span></div>
-          <div style="display:flex;gap:6px;">
-            <a class="video-link-btn" href="${biliUrl}" target="_blank" rel="noopener">↗ 高清原页</a>
-            <a class="video-link-btn" href="${searchUrl}" target="_blank" rel="noopener">🔍 同类短课</a>
-          </div>
+          <a class="video-link-btn" href="${biliUrl}" target="_blank" rel="noopener">↗ B站原页</a>
         </div>
         <iframe class="bili-frame" src="${embedSrc}" allowfullscreen="allowfullscreen" scrolling="no"></iframe>
       </div>
@@ -827,71 +1069,53 @@
   }
 
   function renderStage3() {
+    const r = state.activeRun; if (!r) return;
     const el = document.getElementById('stage-3');
-    const u = curUnit();
-    const ses = curSession();
-    const weakCount = ses.weakKps.length;
-    const fixedWeak = ses.weakKps.filter(k => ses.fixedKps.includes(k)).length;
-    const paperSeq = ses.currentPaper.seq || 1;
-    const allKps = u.kps;
+    const uniqKps = [...new Set(r.questions.map(q => q.kp))];
+    if (!uniqKps.includes(r.activeKp) && uniqKps[0]) r.activeKp = uniqKps[0];
+    const kp = findKpMeta(r.activeKp);
+    const st = state.kpStats[kp.id];
+    const isOk = st && st.status === 'ok';
+    const isWeak = r.weakKps.includes(kp.id);
 
-    // For U8 (31 total KPs), keep radar focused on KPs tested in this paper + weak KPs
-    const radarKps = state.unitId === 'U8'
-      ? allKps.filter(k => ses.weakKps.includes(k.id) || ses.currentPaper.questions.some(q => q.kp === k.id))
-      : allKps;
-
-    if (!radarKps.some(k => k.id === ses.activeKp) && radarKps[0]) ses.activeKp = radarKps[0].id;
-    const kp = allKps.find(k => k.id === ses.activeKp) || radarKps[0] || allKps[0];
-    const kpIsWeak = ses.weakKps.includes(kp.id);
-    const kpFixed = ses.fixedKps.includes(kp.id);
-
-    const scoreMsg = weakCount === 0
-      ? '🏆 太稳了！100 分全对通关！可直接再换一套新卷继续赢星星！'
-      : `本卷错 ${weakCount} 个考点（已修补 ${fixedWeak} / ${weakCount}），看 3 分钟动画 + 做对 2 题即点亮绿灯 +1🌟！`;
-    const starChip = ses.lastEarnedStars > 0
-      ? `<div class="star-earn-chip">🎉 本卷得分 ${ses.score} 分，赢得 +${ses.lastEarnedStars} 颗星星！</div>`
-      : `<div class="star-earn-chip" style="background:rgba(255,255,255,0.12);color:#E2E8F0;border-color:rgba(255,255,255,0.2);">🎯 80 分以上即可拿星，修补全部错点再 +1🌟</div>`;
-
-    const radarHtml = radarKps.map(k => {
-      const isW = ses.weakKps.includes(k.id), isF = ses.fixedKps.includes(k.id);
-      const cls = ['kp-tab', isF ? 'fixed' : (isW ? 'weak' : ''), k.id === kp.id ? 'current' : ''].filter(Boolean).join(' ');
-      const badge = isF ? '<span class="tag ok">✅ 已通关</span>' : (isW ? '<span class="tag err">⚠️ 待修补</span>' : '<span class="tag ok">✓ 稳固</span>');
-      return `<button class="${cls}" onclick="switchMicroKp('${k.id}')"><span>${k.displayName || k.name}</span>${badge}</button>`;
+    const radarHtml = uniqKps.map(kid => {
+      const m = findKpMeta(kid), kst = state.kpStats[kid];
+      const w = r.weakKps.includes(kid), ok = kst && kst.status === 'ok';
+      const cls = ['kp-tab', ok ? 'fixed' : (w ? 'weak' : ''), kid === kp.id ? 'current' : ''].filter(Boolean).join(' ');
+      const badge = ok ? '<span class="tag ok">✅ 已掌握</span>' : (w ? '<span class="tag err">⚠️ 待修补</span>' : '<span class="tag blue">🔧 修复中</span>');
+      return `<button class="${cls}" onclick="switchMicroKp('${kid}')"><span>${m.name}</span>${badge}</button>`;
     }).join('');
 
-    const wrongDetailsHtml = ses.wrongDetails.length === 0 ? '' : `
+    const wrongHtml = r.wrongDetails.length === 0 ? '' : `
       <details class="wrong-review-details">
-        <summary style="cursor:pointer;font-weight:800;color:#991B1B;font-size:14px;">📋 查看刚才做错的 ${ses.wrongDetails.length} 道原题与手写草稿回看（点击展开）</summary>
-        ${ses.wrongDetails.map(w => `
+        <summary style="cursor:pointer;font-weight:800;color:#991B1B;font-size:14px;">📋 已自动收入活错题本的 ${r.wrongDetails.length} 题（含草稿与错因，点击展开）</summary>
+        ${r.wrongDetails.map(w => `
           <div class="wrong-card">
-            <div style="font-weight:800;font-size:14px;">第 ${w.idx} 题（${getKpName(w.kp)}）：${w.stem}</div>
-            <div style="font-size:13px;margin-top:4px;">你的填写：<span style="color:#DC2626;font-weight:800;">${w.userStr}</span> ｜ 正确：<span style="color:#16A34A;font-weight:800;">${w.correctStr}</span></div>
-            <div class="diag-box">🔍 <strong>定向诊断：</strong>${w.diagnosis}</div>
-            ${w.aiReview && w.aiReview.reason ? `<div class="diag-box" style="background:#EFF6FF;border-color:#2563EB;color:#1E3A8A;">🤖 <strong>AI 看草稿点评：</strong>${w.aiReview.reason}</div>` : ''}
-            ${w.scratchImg ? `<img class="ink-thumb" src="${w.scratchImg}" alt="第${w.idx}题手写草稿">` : ''}
+            <div style="font-weight:800;font-size:14px;">第 ${w.idx} 题（${findKpMeta(w.kp).name} · ${w.reasonTag}）：${w.stem}</div>
+            <div style="font-size:13px;margin-top:4px;">填答：<span style="color:#DC2626;font-weight:800;">${w.userStr}</span> ｜ 正确：<span style="color:#16A34A;font-weight:800;">${w.correctStr}</span></div>
+            <div class="diag-box">💡 <strong>解析：</strong>${w.diag}</div>
+            ${w.scratchImg ? `<img class="ink-thumb" src="${w.scratchImg}" alt="草稿">` : ''}
           </div>
         `).join('')}
       </details>
     `;
 
-    const postPair = getPostQuestionsForKp(kp.id);
-    const checked = Boolean(ses.kpChecked[kp.id]);
-    const mqHtml = postPair.map((q, idx) => {
-      const ans = ses.postAnswers[q.id];
+    const set3 = getPostSetForKp(kp.id);
+    const checked = Boolean(r.kpChecked[kp.id]);
+    const mqHtml = set3.map((q, idx) => {
+      const ans = r.postAnswers[q.id];
       const ok = checked ? gradeQuestion(q, ans) : null;
       const cls = ['mq-item', checked ? (ok ? 'is-ok' : 'is-err') : ''].filter(Boolean).join(' ');
       let inp = '';
       if (q.type === 'number') {
         const val = ans || '';
-        inp = `<div style="margin-top:8px;"><button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}" onclick="openNumpad({scope:'post',qid:'${q.id}',elId:'slot-${q.id}'}, '通关第 ${idx + 1} 题')">${val || '点此填数字'}</button> <b style="margin-left:6px;">${q.unit || ''}</b></div>`;
+        inp = `<div style="margin-top:8px;"><button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}" onclick="openNumpad({scope:'post',qid:'${q.id}',elId:'slot-${q.id}'}, '第 ${idx + 1} 题')">${val || '点此填数字'}</button> <b style="margin-left:6px;">${q.unit || ''}</b></div>`;
       } else if (q.type === 'steps') {
         const obj = ans || {};
-        inp = `<div style="margin-top:8px;">${q.steps.map(st => {
-          const val = obj[st.key] || '';
-          return `<div class="step-row"><span>${st.label}</span><button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}-${st.key}" onclick="openNumpad({scope:'post',qid:'${q.id}',stepKey:'${st.key}',elId:'slot-${q.id}-${st.key}'}, '${st.label}')">${val || '点此填数字'}</button><span>${st.unit || ''}</span></div>`;
+        inp = `<div style="margin-top:8px;">${q.steps.map(s => {
+          const val = obj[s.key] || '';
+          return `<div class="step-row"><span>${s.label}</span><button class="num-slot ${val ? '' : 'empty'}" id="slot-${q.id}-${s.key}" onclick="openNumpad({scope:'post',qid:'${q.id}',stepKey:'${s.key}',elId:'slot-${q.id}-${s.key}'}, '${s.label}')">${val || '点此填数字'}</button><span>${s.unit || ''}</span></div>`;
         }).join('')}</div>`;
-      } else if (q.type === 'tf') {
-        inp = `<div class="choice-grid" style="margin-top:8px;">${['对', '错'].map(v => `<button class="choice-pill ${ans === v ? 'selected' : ''}" onclick="pickMicroChoice('${q.id}','${v}')">${v === '对' ? '✓ 对' : '✕ 错'}</button>`).join('')}</div>`;
       } else if (q.type === 'choice') {
         inp = `<div class="choice-grid" style="margin-top:8px;">${q.options.map(op => `<button class="choice-pill ${ans === op.k ? 'selected' : ''}" onclick="pickMicroChoice('${q.id}','${op.k}')">${op.label}</button>`).join('')}</div>`;
       }
@@ -901,38 +1125,31 @@
         ${svgHtml ? `<div class="q-svg-box" style="margin-top:8px;">${svgHtml}</div>` : ''}
         ${inp}
         ${checked && !ok ? `<div class="diag-box">💡 提示：${q.diag}</div>` : ''}
-        ${checked && ok ? `<div style="margin-top:6px;color:#15803D;font-weight:800;font-size:13px;">✅ 完全正确！</div>` : ''}
+        ${checked && ok ? `<div style="margin-top:6px;color:#15803D;font-weight:800;font-size:13px;">✅ 正确！</div>` : ''}
       </div>`;
     }).join('');
-
-    const kpBannerStatus = checked ? (
-      postPair.every(q => gradeQuestion(q, ses.postAnswers[q.id]))
-        ? `<div style="margin-top:10px;padding:12px;border-radius:12px;background:#DCFCE7;color:#166534;font-weight:800;">🎉 恭喜！本考点已通关变绿！${weakCount > fixedWeak ? '点上方下一个红色考点继续！' : '本卷薄弱点已全部攻克，快去换一套新卷吧！'}</div>`
-        : `<div style="margin-top:10px;padding:12px;border-radius:12px;background:#FEF2F2;color:#991B1B;font-weight:800;">还有题没做对哦，看上面的红框提示，修改答案后点「检验」或点「🔄 再换 2 道新题」！</div>`
-    ) : '';
 
     el.innerHTML = `
       <div class="score-banner">
         <div>
-          <div style="font-size:13px;color:#94A3B8;">${u.num}《${u.title}》· ${ses.tier === 'basic' ? '🌱 基础卷' : '🎯 标准卷'} · 第${paperSeq}套 · 体检结果</div>
-          <div class="score-big">${ses.score} <span style="font-size:17px;color:#E2E8F0;">/100 分</span></div>
-          ${starChip}
-          <div style="font-size:13.5px;color:#CBD5E1;margin-top:6px;">${scoreMsg}</div>
+          <div style="font-size:13px;color:#94A3B8;">${r.title} · 诊断报告</div>
+          <div class="score-big">${r.score} <span style="font-size:17px;color:#E2E8F0;">/100 分</span></div>
+          ${r.earnedStars > 0 ? `<div class="star-earn-chip">🎉 本次赢得 +${r.earnedStars} 颗星星！</div>` : '<div class="star-earn-chip" style="background:rgba(255,255,255,0.12);color:#E2E8F0;border-color:rgba(255,255,255,0.2);">🎯 消灭错题本 & 攻克短板可赢 +2⭐！</div>'}
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <button class="refresh-btn" style="padding:10px 15px;font-size:13.5px;" onclick="startFreshPaper('${state.unitId}','${ses.tier}')">🔄 换一套新卷继续练</button>
-          <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openUnitDrawer()">📚 换个单元</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="refresh-btn" style="padding:10px 14px;font-size:13.5px;" onclick="refreshCurrentPractice()">🔄 换一组新题再练</button>
+          <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="${state.phase === 'p2' ? 'backToHub()' : 'jumpStage(1)'}">⬅ 返回</button>
         </div>
       </div>
 
-      <div style="font-size:13.5px;font-weight:800;color:#475569;margin-bottom:8px;">📡 点击考点切换微闭环（红色为本次薄弱点）：</div>
+      <div style="font-size:13.5px;font-weight:800;color:#475569;margin-bottom:8px;">📡 点击考点看精讲 + 连对 3 题通关（+2⭐）：</div>
       <div class="kp-radar">${radarHtml}</div>
-      ${wrongDetailsHtml}
+      ${wrongHtml}
 
       <div class="micro-shell">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h2 style="margin:0;font-size:18px;">🎬 考点微闭环：${kp.displayName || kp.name}</h2>
-          ${kpFixed ? '<span class="tag ok">🏆 已通关修补</span>' : (kpIsWeak ? '<span class="tag err">⚠️ 薄弱缺口 · 3分钟攻克</span>' : '<span class="tag blue">✓ 巩固复习</span>')}
+          <h2 style="margin:0;font-size:18px;">🎬 考点微闭环：${kp.unitNum} · ${kp.name}</h2>
+          ${isOk ? '<span class="tag ok">🏆 已掌握</span>' : (isWeak ? '<span class="tag err">⚠️ 薄弱缺口</span>' : '<span class="tag blue">🔧 巩固</span>')}
         </div>
         <div class="formula-box">📌 ${kp.formula}</div>
         ${buildVideoPlayerHTML(kp)}
@@ -940,71 +1157,37 @@
 
         <div class="micro-quiz-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <strong style="font-size:15.5px;">⚡ 趁热打铁：立刻做这 2 题检验通关！</strong>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <button class="refresh-btn" onclick="refreshSingleKpPair('${kp.id}')">🔄 再换 2 道新题</button>
-              <span class="tag blue">2题全对即变绿</span>
-            </div>
+            <strong style="font-size:15.5px;">⚡ 严控通关：连续做对这 3 道变式题才变绿！</strong>
+            <button class="refresh-btn" onclick="refreshSingleKpPair('${kp.id}')">🔄 换 3 道新题</button>
           </div>
           ${mqHtml}
           <div style="display:flex;justify-content:flex-end;margin-top:10px;">
-            <button class="green-btn" onclick="checkSingleKpPass('${kp.id}')">✅ 检验本考点是否通关</button>
+            <button class="green-btn" onclick="checkSingleKpPass('${kp.id}')">✅ 检验 3 题是否全对通关</button>
           </div>
-          ${kpBannerStatus}
         </div>
       </div>
     `;
   }
 
-  // ==================== PARENT DEMO & RESET ====================
   window.fillDemoErrors = function () {
-    startFreshPaper(state.unitId, 'standard');
-    const ses = curSession();
-    ses.currentPaper.questions.forEach((q, idx) => {
+    startUnitRun(state.unitId, 'standard');
+    const r = state.activeRun;
+    r.questions.forEach((q, idx) => {
       if (idx === 0 || idx === 1) {
-        if (q.type === 'steps') {
-          const obj = {};
-          q.steps.forEach(st => { obj[st.key] = String(Number(st.expected) + 99); });
-          ses.preAnswers[q.id] = obj;
-        } else if (q.type === 'choice') {
-          const wrongOp = q.options.find(o => o.k !== q.answer);
-          ses.preAnswers[q.id] = wrongOp ? wrongOp.k : 'A';
-        } else if (q.type === 'tf') {
-          ses.preAnswers[q.id] = q.answer === '对' ? '错' : '对';
-        } else {
-          ses.preAnswers[q.id] = String(Number(q.answer) + 99);
-        }
-      } else if (q.type === 'steps') {
-        const obj = {};
-        q.steps.forEach(st => { obj[st.key] = String(st.expected); });
-        ses.preAnswers[q.id] = obj;
+        if (q.type === 'steps') { const obj = {}; q.steps.forEach(s => { obj[s.key] = String(Number(s.expected) + 99); }); r.answers[q.id] = obj; }
+        else if (q.type === 'choice') { const wr = q.options.find(o => o.k !== q.answer); r.answers[q.id] = wr ? wr.k : 'A'; }
+        else r.answers[q.id] = String(Number(q.answer) + 99);
       } else {
-        ses.preAnswers[q.id] = String(q.answer);
+        if (q.type === 'steps') { const obj = {}; q.steps.forEach(s => { obj[s.key] = String(s.expected); }); r.answers[q.id] = obj; }
+        else r.answers[q.id] = String(q.answer);
       }
     });
-    saveState();
-    window.submitPreTest();
-  };
-
-  window.resetStarsAndHistory = function () {
-    if (!confirm('确定清空全册累计星星、称号和所有单元交卷历史记录吗？')) return;
-    state = { unitId: state.unitId, stars: 0, awardedPapers: [], awardedRepairs: [], history: [], unitSessions: {} };
-    saveState();
-    updateStarPill();
-    renderUnitNav();
-    jumpStage(1);
-    window.showToast('已重置全册星星与历史记录');
+    window.submitCurrentRun(true);
   };
 
   // === INIT ===
-  ensureSession(state.unitId);
-  updateStarPill();
-  updateParentCfgBadge();
-  renderUnitNav();
-  renderStage1();
-  const ses0 = curSession();
-  document.getElementById('tab-2').classList.toggle('done', ses0.preSubmitted);
-  document.getElementById('tab-3').classList.toggle('locked', !ses0.preSubmitted);
+  updateTopBarPills();
+  renderPhaseView();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
