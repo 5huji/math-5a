@@ -16,6 +16,7 @@
     wrongBook: [],        // [{ id, unitId, kp, templateId, stem, userAns, correctAns, diag, scratchImg, createdDay, lastReviewDay, nextDueDay, reasonTag }]
     history: [],          // [{ time, label, score, stars }]
     activeRun: null,      // { runId, mode:'unit'|'checkup'|'wrong_drill'|'cross'|'mock', unitId, tier, title, questions, qIdx, answers, uncertain, scratches, aiReviews, submitted, score, earnedStars, weakKps, wrongDetails, activeKp, postBank, postAnswers, kpChecked, timedSec, remainingSec }
+    lastSubmittedRun: null,
     pendingAi: null       // { qid, work, finalNumber, reason } 等待孩子确认后再填入
   };
 
@@ -250,7 +251,7 @@
   };
   window.resetAllData = function () {
     if (!confirm('确定清空全部学习档案、活错题本和星星吗？')) return;
-    state = { phase: 'p1', unitId: 'U1', tier: 'standard', examDate: state.examDate, stars: 0, repeatUnitStars: {}, awardedPapers: [], kpStats: {}, wrongBook: [], history: [], activeRun: null, pendingAi: null };
+    state = { phase: 'p1', unitId: 'U1', tier: 'standard', examDate: state.examDate, stars: 0, repeatUnitStars: {}, awardedPapers: [], kpStats: {}, wrongBook: [], history: [], activeRun: null, lastSubmittedRun: null, pendingAi: null };
     saveState();
     updateTopBarPills();
     closeParentModal();
@@ -413,11 +414,51 @@
     `;
   }
 
+  function getLastSubmittedRun() {
+    if (state.activeRun && state.activeRun.submitted) return state.activeRun;
+    if (state.lastSubmittedRun && state.lastSubmittedRun.submitted) return state.lastSubmittedRun;
+    return null;
+  }
+
+  window.openLastReport = function () {
+    const last = getLastSubmittedRun();
+    if (!last) {
+      window.showToast('当前没有可复盘的交卷记录，先做一套卷子吧！');
+      return;
+    }
+    closeNumpad();
+    clearTimer();
+    state.activeRun = last;
+    saveState();
+    document.getElementById('phase-1-wrap').style.display = state.phase === 'p1' ? 'block' : 'none';
+    document.getElementById('phase-2-wrap').style.display = 'none';
+    document.getElementById('stage-1').classList.remove('active');
+    document.getElementById('stage-2').classList.remove('active');
+    document.getElementById('stage-3').classList.add('active');
+    if (state.phase === 'p1') {
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 3));
+    }
+    renderStage3();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   function renderSprintCenter() {
     const allKps = window.MATH5A.SPRINT.getAllKps();
     const okCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'ok').length;
     const weakCnt = allKps.filter(k => state.kpStats[k.id] && state.kpStats[k.id].status === 'weak').length;
     const days = getDaysLeft();
+    const lastRun = getLastSubmittedRun();
+    const lastResults = lastRun ? getRunQuestionResults(lastRun) : [];
+    const lastWrongCnt = lastResults.filter(x => !x.ok).length;
+    const lastBannerHtml = lastRun ? `
+      <div class="review-shell" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;border-color:#93C5FD;background:linear-gradient(135deg,#EFF6FF 0%,#F8FAFC 100%);">
+        <div>
+          <div style="font-size:12.5px;font-weight:800;color:#1D4ED8;">📋 最近一次交卷记录（可随时回看整卷逐题复盘）</div>
+          <div style="font-size:15.5px;font-weight:800;margin-top:3px;">${lastRun.title} · <span style="color:#2563EB;">${lastRun.score} 分</span>（共 ${lastResults.length} 题，做错/未填 ${lastWrongCnt} 题）</div>
+        </div>
+        <button class="primary-btn" style="padding:10px 16px;font-size:14px;" onclick="openLastReport()">🔍 查看上次交卷复盘</button>
+      </div>
+    ` : '';
 
     document.getElementById('phase-2-wrap').innerHTML = `
       <div class="sprint-hero">
@@ -428,6 +469,7 @@
         </div>
         <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openParentModal()">📊 查看${allKps.length}考点热力图</button>
       </div>
+      ${lastBannerHtml}
 
       <div class="sprint-grid">
         <button class="sprint-card" onclick="startSprintRun('checkup')">
@@ -1098,6 +1140,7 @@
     r.reviewIdx = firstWrongIdx >= 0 ? firstWrongIdx : (firstUncIdx >= 0 ? firstUncIdx : 0);
     r.submitted = true;
     r.activeKp = r.weakKps[0] || (qs[0] && qs[0].kp);
+    state.lastSubmittedRun = r;
 
     // Tilted star award
     let earnedNow = clearedWrongStars;
