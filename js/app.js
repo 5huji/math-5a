@@ -469,6 +469,7 @@
       mode, unitId, tier, title, questions,
       qIdx: 0, answers: {}, uncertain: {}, scratches: {}, aiReviews: {},
       submitted: false, score: 0, earnedStars: 0, weakKps: [], wrongDetails: [],
+      questionResults: [], reviewIdx: 0, reviewFilter: 'all',
       activeKp: questions[0] ? questions[0].kp : 'U1_KP1',
       postBank: {}, postAnswers: {}, kpChecked: {},
       timedSec, remainingSec: timedSec
@@ -495,7 +496,7 @@
     if (mode === 'checkup') pack = S.generateCheckupPaper(state.kpStats);
     else if (mode === 'wrong_drill') pack = S.generateWrongAndWeakPaper(state.wrongBook, state.kpStats);
     else if (mode === 'cross') pack = S.generateCrossPaper();
-    else pack = S.generateMockExam();
+    else pack = S.generateMockExam(state.kpStats);
     initRun(mode, 'SPRINT', 'standard', pack.title, pack.questions, pack.timedSec || 0);
   };
 
@@ -625,13 +626,15 @@
   };
 
   const padCanvas = document.getElementById('active-pad');
+  const padWrap = padCanvas.parentElement;
+  const padPane = padCanvas.closest('.pad-pane');
   const padCtx = padCanvas.getContext('2d');
   let padState = { drawing: false, pen: 'black', undoStack: [], lastX: 0, lastY: 0 };
   function resizeAndLoadActivePad() {
     const r = state.activeRun; if (!r) return;
     const q = r.questions[r.qIdx];
-    const rect = padCanvas.parentElement.getBoundingClientRect();
-    const w = Math.max(300, Math.floor(rect.width)), h = 240;
+    const rect = padWrap.getBoundingClientRect();
+    const w = Math.max(300, Math.floor(rect.width)), h = Math.max(220, Math.floor(rect.height));
     if (padCanvas.width !== w || padCanvas.height !== h) { padCanvas.width = w; padCanvas.height = h; }
     padCtx.clearRect(0, 0, w, h); padState.undoStack = [];
     const saved = r.scratches[q.id];
@@ -673,8 +676,21 @@
     const rect = padCanvas.getBoundingClientRect();
     return { x: (e.clientX - rect.left) * (padCanvas.width / rect.width), y: (e.clientY - rect.top) * (padCanvas.height / rect.height) };
   }
+  // 禁止在草稿区域长按/落笔触发系统复制粘贴菜单、文本选择与右键菜单
+  ['contextmenu', 'selectstart', 'dragstart'].forEach(ev => {
+    padCanvas.addEventListener(ev, (e) => e.preventDefault());
+    if (padWrap) padWrap.addEventListener(ev, (e) => e.preventDefault());
+    if (padPane) padPane.addEventListener(ev, (e) => e.preventDefault());
+  });
+  ['touchstart', 'touchmove'].forEach(ev => {
+    padCanvas.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    if (padWrap) padWrap.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  });
+
   padCanvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault(); closeNumpad();
+    if (window.getSelection) { try { window.getSelection().removeAllRanges(); } catch (_) {} }
     padCanvas.setPointerCapture(e.pointerId);
     padState.undoStack.push(padCtx.getImageData(0, 0, padCanvas.width, padCanvas.height));
     if (padState.undoStack.length > 20) padState.undoStack.shift();
@@ -1001,11 +1017,24 @@
     let okCnt = 0, clearedWrongStars = 0, escalatedCount = 0;
     const weakSet = new Set();
     const wrongs = [];
+    const questionResults = [];
 
     qs.forEach((q, idx) => {
       const detail = gradeDetail(q, r.answers[q.id]);
       const ok = detail.status === 'correct';
       const isUnc = Boolean(r.uncertain[q.id]);
+      const uStr = formatUserAns(q, r.answers[q.id]);
+      const cStr = formatCorrectAns(q);
+      const reasonTag = ok ? (isUnc ? '不确定(防假会)' : '答对') : (detail.reason || '做错');
+      questionResults.push({
+        idx: idx + 1, qid: q.id, kp: q.kp, section: q.section || '', type: q.type,
+        stem: q.stem, svgSpec: q.svgSpec || null, options: q.options || null, steps: q.steps || null,
+        status: detail.status, ok, uncertain: isUnc,
+        userAnsRaw: r.answers[q.id], userStr: uStr, correctStr: cStr,
+        reasonTag, diag: q.diag || '',
+        scratchImg: r.scratches[q.id] || null,
+        aiReview: r.aiReviews[q.id] || null
+      });
       const st = state.kpStats[q.kp] || { attempts: 0, correct: 0, status: 'untested', lastSeenDay: nowDay, history: [], streak: { cause: null, count: 0 }, needsParent: false };
       if (!st.history) st.history = [];
       if (!st.streak) st.streak = { cause: null, count: 0 };
@@ -1039,9 +1068,6 @@
       } else {
         if (ok && isUnc) okCnt++;
         weakSet.add(q.kp);
-        const uStr = formatUserAns(q, r.answers[q.id]);
-        const cStr = formatCorrectAns(q);
-        const reasonTag = ok && isUnc ? '不确定(防假会)' : (detail.reason || '做错');
         if (!ok && detail.status !== 'unanswered' && detail.status !== 'invalid') {
           if (st.streak.cause === reasonTag) st.streak.count += 1;
           else st.streak = { cause: reasonTag, count: 1 };
@@ -1065,6 +1091,11 @@
     r.score = finalScore;
     r.weakKps = [...weakSet];
     r.wrongDetails = wrongs;
+    r.questionResults = questionResults;
+    r.reviewFilter = 'all';
+    const firstWrongIdx = questionResults.findIndex(item => !item.ok);
+    const firstUncIdx = questionResults.findIndex(item => item.ok && item.uncertain);
+    r.reviewIdx = firstWrongIdx >= 0 ? firstWrongIdx : (firstUncIdx >= 0 ? firstUncIdx : 0);
     r.submitted = true;
     r.activeKp = r.weakKps[0] || (qs[0] && qs[0].kp);
 
@@ -1183,6 +1214,276 @@
     `;
   }
 
+  function getRunQuestionResults(r) {
+    if (!r || !Array.isArray(r.questions)) return [];
+    if (Array.isArray(r.questionResults) && r.questionResults.length === r.questions.length) {
+      return r.questionResults;
+    }
+    return r.questions.map((q, idx) => {
+      const detail = gradeDetail(q, r.answers[q.id]);
+      const ok = detail.status === 'correct';
+      const isUnc = Boolean(r.uncertain && r.uncertain[q.id]);
+      return {
+        idx: idx + 1, qid: q.id, kp: q.kp, section: q.section || '', type: q.type,
+        stem: q.stem, svgSpec: q.svgSpec || null, options: q.options || null, steps: q.steps || null,
+        status: detail.status, ok, uncertain: isUnc,
+        userAnsRaw: r.answers[q.id],
+        userStr: formatUserAns(q, r.answers[q.id]),
+        correctStr: formatCorrectAns(q),
+        reasonTag: ok ? (isUnc ? '不确定(防假会)' : '答对') : (detail.reason || '做错'),
+        diag: q.diag || '',
+        scratchImg: (r.scratches && r.scratches[q.id]) || null,
+        aiReview: (r.aiReviews && r.aiReviews[q.id]) || null
+      };
+    });
+  }
+
+  function getFilteredReviewIndices(results, filter) {
+    const out = [];
+    results.forEach((item, i) => {
+      if (filter === 'wrong' && !item.ok) out.push(i);
+      else if (filter === 'uncertain' && item.uncertain) out.push(i);
+      else if (filter === 'all') out.push(i);
+    });
+    return out;
+  }
+
+  window.selectReviewQuestion = function (idx) {
+    const r = state.activeRun; if (!r) return;
+    r.reviewIdx = idx;
+    saveState();
+    renderStage3();
+  };
+
+  window.setReviewFilter = function (filter) {
+    const r = state.activeRun; if (!r) return;
+    r.reviewFilter = filter;
+    const results = getRunQuestionResults(r);
+    const visible = getFilteredReviewIndices(results, filter);
+    if (visible.length > 0 && !visible.includes(r.reviewIdx)) {
+      r.reviewIdx = visible[0];
+    }
+    saveState();
+    renderStage3();
+  };
+
+  window.stepReviewQuestion = function (delta) {
+    const r = state.activeRun; if (!r) return;
+    const results = getRunQuestionResults(r);
+    const visible = getFilteredReviewIndices(results, r.reviewFilter || 'all');
+    if (!visible.length) return;
+    const pos = visible.indexOf(r.reviewIdx);
+    const nextPos = pos < 0 ? 0 : Math.max(0, Math.min(visible.length - 1, pos + delta));
+    r.reviewIdx = visible[nextPos];
+    saveState();
+    renderStage3();
+  };
+
+  window.jumpToNextWrong = function () {
+    const r = state.activeRun; if (!r) return;
+    const results = getRunQuestionResults(r);
+    const wrongIdxs = results.map((item, i) => (!item.ok ? i : -1)).filter(i => i >= 0);
+    if (!wrongIdxs.length) return;
+    const next = wrongIdxs.find(i => i > r.reviewIdx);
+    r.reviewIdx = next !== undefined ? next : wrongIdxs[0];
+    saveState();
+    renderStage3();
+  };
+
+  window.jumpToQuestionMicro = function (kpId) {
+    closeNumpad();
+    const r = state.activeRun; if (!r) return;
+    r.activeKp = kpId;
+    saveState();
+    renderStage3();
+    const anchor = document.getElementById('micro-shell-anchor');
+    if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  function formatChoiceText(options, val) {
+    if (!val || val === '未作答') return '未作答';
+    if (!Array.isArray(options)) return String(val);
+    const found = options.find(o => String(o.k) === String(val));
+    return found ? found.label : String(val);
+  }
+
+  function renderPaperReviewHTML(r) {
+    const results = getRunQuestionResults(r);
+    if (!results.length) return '';
+
+    const okCnt = results.filter(x => x.ok && !x.uncertain).length;
+    const wrongCnt = results.filter(x => !x.ok).length;
+    const uncCnt = results.filter(x => x.uncertain).length;
+
+    const filter = r.reviewFilter || 'all';
+    const visibleIdxs = getFilteredReviewIndices(results, filter);
+    if (typeof r.reviewIdx !== 'number' || r.reviewIdx < 0 || r.reviewIdx >= results.length) {
+      const fw = results.findIndex(x => !x.ok);
+      r.reviewIdx = fw >= 0 ? fw : 0;
+    }
+    if (visibleIdxs.length > 0 && !visibleIdxs.includes(r.reviewIdx)) {
+      r.reviewIdx = visibleIdxs[0];
+    }
+
+    const dotsHtml = visibleIdxs.length === 0
+      ? '<div style="font-size:13px;color:var(--muted);padding:6px 0;">当前筛选下没有题目。</div>'
+      : visibleIdxs.map(i => {
+          const item = results[i];
+          const stateCls = !item.ok ? 'is-err' : (item.uncertain ? 'is-unc' : 'is-ok');
+          const icon = !item.ok ? '✗' : (item.uncertain ? '?' : '✓');
+          const curCls = i === r.reviewIdx ? 'current' : '';
+          return `<button class="review-dot ${stateCls} ${curCls}" onclick="selectReviewQuestion(${i})" title="第 ${item.idx} 题 · ${item.reasonTag}">
+            <span>${item.idx}</span><span style="font-size:11px;">${icon}</span>
+          </button>`;
+        }).join('');
+
+    let detailHtml = '';
+    if (visibleIdxs.length > 0) {
+      const item = results[r.reviewIdx];
+      const q = r.questions[r.reviewIdx] || item;
+      const kpMeta = findKpMeta(item.kp);
+      const posInVis = visibleIdxs.indexOf(r.reviewIdx);
+      const detailCls = !item.ok ? 'is-err' : (item.uncertain ? 'is-unc' : 'is-ok');
+      const statusBadge = !item.ok
+        ? `<span class="tag err">❌ ${item.reasonTag}</span>`
+        : (item.uncertain ? `<span class="tag warn">🤔 做对了但标了不确定（已入错题本）</span>` : `<span class="tag ok">✅ 回答正确</span>`);
+
+      const svgHtml = item.svgSpec && window.SVG_BUILDERS[item.svgSpec.kind]
+        ? `<div class="q-svg-box" style="margin-top:8px;">${window.SVG_BUILDERS[item.svgSpec.kind](item.svgSpec)}</div>`
+        : '';
+
+      let compareHtml = '';
+      if (item.type === 'choice' && Array.isArray(item.options)) {
+        const userPick = item.userAnsRaw;
+        const correctKey = q.answer;
+        compareHtml = `
+          <div class="review-choices">
+            ${item.options.map(op => {
+              const isCorr = String(op.k) === String(correctKey);
+              const isPick = String(op.k) === String(userPick);
+              const cls = isCorr ? 'is-correct' : (isPick ? 'is-wrong-pick' : '');
+              const mark = isCorr && isPick ? '✅ 你的选择（正确）' : (isCorr ? '✅ 正确答案' : (isPick ? '❌ 你的选择' : ''));
+              return `<div class="review-choice ${cls}"><span>${op.label}</span>${mark ? `<span style="font-size:11.5px;white-space:nowrap;">${mark}</span>` : ''}</div>`;
+            }).join('')}
+          </div>
+          ${!isQAnswered(q, userPick) ? '<div style="font-size:13px;color:#DC2626;font-weight:800;margin-top:4px;">⚠️ 本题未作答</div>' : ''}
+        `;
+      } else if (item.type === 'steps' && Array.isArray(item.steps)) {
+        const ansObj = item.userAnsRaw || {};
+        compareHtml = `
+          <div class="review-steps-table">
+            ${item.steps.map(st => {
+              const uVal = ansObj[st.key];
+              const hasVal = uVal !== undefined && String(uVal).trim() !== '';
+              const stepStatus = hasVal
+                ? window.DEC.checkDecimal(uVal, st.expected, st.places !== undefined ? { places: st.places } : {}).status
+                : 'unanswered';
+              const stepOk = stepStatus === 'correct';
+              const uDisp = hasVal ? `${uVal}${st.unit || ''}` : '未填';
+              return `<div class="review-step-line ${stepOk ? 'is-ok' : 'is-err'}">
+                <span style="font-weight:800;">${st.label}</span>
+                <span>你的填答：<b style="color:${stepOk ? '#15803D' : '#DC2626'};">${uDisp}</b> ｜ 正确：<b style="color:#15803D;">${st.expected}${st.unit || ''}</b> ${stepOk ? '✅' : '❌'}</span>
+              </div>`;
+            }).join('')}
+          </div>
+        `;
+      } else {
+        const uDisplay = item.type === 'choice' ? formatChoiceText(item.options, item.userStr) : item.userStr;
+        const cDisplay = item.type === 'choice' ? formatChoiceText(item.options, item.correctStr) : item.correctStr;
+        compareHtml = `
+          <div class="review-compare">
+            <div class="ans-cmp-card ${item.ok ? 'user-ok' : 'user-err'}">
+              <div class="ans-cmp-label">你的答案</div>
+              <div class="ans-cmp-val" style="color:${item.ok ? '#15803D' : '#DC2626'};">${uDisplay}</div>
+            </div>
+            <div class="ans-cmp-card std-ok">
+              <div class="ans-cmp-label">正确答案</div>
+              <div class="ans-cmp-val" style="color:#15803D;">${cDisplay}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      const aiHtml = item.aiReview && (item.aiReview.recognized_work || item.aiReview.reason) ? `
+        <div class="review-ai-box">
+          ${item.aiReview.recognized_work ? `<div>🤖 <strong>AI 识别算式：</strong><code>${item.aiReview.recognized_work}</code></div>` : ''}
+          ${item.aiReview.reason ? `<div style="margin-top:3px;">💬 <strong>AI 过程点评：</strong>${item.aiReview.reason}</div>` : ''}
+        </div>
+      ` : '';
+
+      const analysisHtml = !item.ok || item.uncertain ? `
+        <div class="review-analysis-box">
+          <div>🔍 <strong>错在哪了：</strong>${item.ok ? '虽然结果对了，但你标记了「不确定」，说明思路还不稳，已自动记入活错题本。' : item.reasonTag}</div>
+          <div>💡 <strong>怎么改 / 解析：</strong>${item.diag || '请对照下方公式与步骤重新验算一遍。'}</div>
+          ${kpMeta.formula ? `<div>📌 <strong>核心公式：</strong>${kpMeta.formula}</div>` : ''}
+          ${kpMeta.pitfall ? `<div>🚨 <strong>易错提醒：</strong>${kpMeta.pitfall}</div>` : ''}
+        </div>
+      ` : `
+        <div class="review-analysis-box ok-box">
+          <div>✨ <strong>思路回顾：</strong>${item.diag || '解答正确，继续保持！'}</div>
+        </div>
+      `;
+
+      const scratchHtml = item.scratchImg ? `
+        <div style="margin-top:10px;">
+          <div style="font-size:12.5px;font-weight:800;color:#475569;">✏️ 本题手写演草纸回看：</div>
+          <img class="ink-thumb" src="${item.scratchImg}" alt="第 ${item.idx} 题演草纸">
+        </div>
+      ` : '';
+
+      detailHtml = `
+        <div class="review-detail ${detailCls}">
+          <div class="review-detail-top">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+              <span class="tag blue">第 ${item.idx} 题${item.section ? ' · ' + item.section : ''}</span>
+              <span class="tag">${kpMeta.unitNum} · ${kpMeta.name}</span>
+              ${statusBadge}
+            </div>
+            <div class="review-nav-btns">
+              <button class="mini-btn" onclick="stepReviewQuestion(-1)" ${posInVis <= 0 ? 'disabled' : ''}>⬅ 上一题</button>
+              <button class="mini-btn" onclick="stepReviewQuestion(1)" ${posInVis >= visibleIdxs.length - 1 ? 'disabled' : ''}>下一题 ➡</button>
+              ${wrongCnt > 1 ? `<button class="mini-btn err" onclick="jumpToNextWrong()">⏭ 下一道错题</button>` : ''}
+            </div>
+          </div>
+          <div class="q-stem" style="margin:6px 0 8px;">${item.stem}</div>
+          ${svgHtml}
+          ${compareHtml}
+          ${aiHtml}
+          ${analysisHtml}
+          ${scratchHtml}
+          <div class="review-detail-foot">
+            <span style="font-size:12.5px;color:var(--muted);">
+              ${!item.ok || item.uncertain ? '📕 本题已自动收入活错题本，可点右侧去学对应考点微课并闯关。' : '✅ 本题掌握不错，也可以去对应考点再巩固。'}
+            </span>
+            <button class="mini-btn primary" onclick="jumpToQuestionMicro('${item.kp}')">🎬 去看本题考点精讲 + 3题闯关</button>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="review-shell">
+        <div class="review-head">
+          <div>
+            <strong style="font-size:16px;">📋 整卷逐题复盘（点击任意题号看错因与怎么改）</strong>
+            <div class="review-stats" style="margin-top:6px;">
+              <span class="tag ok">✅ 答对 ${okCnt} 题</span>
+              <span class="tag err">❌ 做错/未填 ${wrongCnt} 题</span>
+              ${uncCnt > 0 ? `<span class="tag warn">🤔 不确定 ${uncCnt} 题</span>` : ''}
+            </div>
+          </div>
+          <div class="review-filters">
+            <button class="filter-pill ${filter === 'all' ? 'active' : ''}" onclick="setReviewFilter('all')">全部 (${results.length})</button>
+            <button class="filter-pill ${filter === 'wrong' ? 'active' : ''}" onclick="setReviewFilter('wrong')">只看错题 (${wrongCnt})</button>
+            ${uncCnt > 0 ? `<button class="filter-pill ${filter === 'uncertain' ? 'active' : ''}" onclick="setReviewFilter('uncertain')">不确定 (${uncCnt})</button>` : ''}
+          </div>
+        </div>
+        <div class="review-grid">${dotsHtml}</div>
+        ${detailHtml}
+      </section>
+    `;
+  }
+
   function renderStage3() {
     const r = state.activeRun; if (!r) return;
     const el = document.getElementById('stage-3');
@@ -1201,19 +1502,7 @@
       return `<button class="${cls}" onclick="switchMicroKp('${kid}')"><span>${m.name}</span>${badge}</button>`;
     }).join('');
 
-    const wrongHtml = r.wrongDetails.length === 0 ? '' : `
-      <details class="wrong-review-details">
-        <summary style="cursor:pointer;font-weight:800;color:#991B1B;font-size:14px;">📋 已自动收入活错题本的 ${r.wrongDetails.length} 题（含草稿与错因，点击展开）</summary>
-        ${r.wrongDetails.map(w => `
-          <div class="wrong-card">
-            <div style="font-weight:800;font-size:14px;">第 ${w.idx} 题（${findKpMeta(w.kp).name} · ${w.reasonTag}）：${w.stem}</div>
-            <div style="font-size:13px;margin-top:4px;">填答：<span style="color:#DC2626;font-weight:800;">${w.userStr}</span> ｜ 正确：<span style="color:#16A34A;font-weight:800;">${w.correctStr}</span></div>
-            <div class="diag-box">💡 <strong>解析：</strong>${w.diag}</div>
-            ${w.scratchImg ? `<img class="ink-thumb" src="${w.scratchImg}" alt="草稿">` : ''}
-          </div>
-        `).join('')}
-      </details>
-    `;
+    const paperReviewHtml = renderPaperReviewHTML(r);
 
     const set3 = getPostSetForKp(kp.id);
     const checked = Boolean(r.kpChecked[kp.id]);
@@ -1258,11 +1547,12 @@
         </div>
       </div>
 
+      ${paperReviewHtml}
+
       <div style="font-size:13.5px;font-weight:800;color:#475569;margin-bottom:8px;">📡 点击考点看精讲 + 连对 3 题通关（+2⭐）：</div>
       <div class="kp-radar">${radarHtml}</div>
-      ${wrongHtml}
 
-      <div class="micro-shell">
+      <div class="micro-shell" id="micro-shell-anchor">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <h2 style="margin:0;font-size:18px;">🎬 考点微闭环：${kp.unitNum} · ${kp.name}</h2>
           ${isOk ? '<span class="tag ok">🏆 已掌握</span>' : (isWeak ? '<span class="tag err">⚠️ 薄弱缺口</span>' : '<span class="tag blue">🔧 巩固</span>')}
