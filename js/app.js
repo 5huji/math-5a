@@ -260,23 +260,85 @@
   };
 
   // ==================== WRONG BOOK MODAL & HONOR MODAL ====================
+  window.toggleWrongCard = function (idx) {
+    const card = document.getElementById('wb-card-' + idx);
+    const hint = document.getElementById('wb-hint-' + idx);
+    if (!card) return;
+    const isOpen = card.classList.toggle('open');
+    if (hint) hint.textContent = isOpen ? '收起分析 ▴' : '点击看错因与怎么改 ▾';
+  };
+
+  window.practiceSingleWrong = function (wrongId) {
+    const wb = state.wrongBook.find(w => w.id === wrongId);
+    if (!wb) return;
+    const u = window.MATH5A.UNITS[wb.unitId] || window.MATH5A.UNITS[findKpMeta(wb.kp).unitId];
+    if (!u) return;
+    const qs = [];
+    const q1 = u.generateByTemplate(wb.templateId, 'standard');
+    q1.id = 'Q1';
+    q1.fromWrongId = wb.id;
+    q1.section = `📕 错题专项 · ${u.num}`;
+    qs.push(q1);
+    const kpList = (u.kpTemplates && u.kpTemplates[wb.kp]) || [wb.templateId];
+    for (let i = 0; i < 2; i++) {
+      const tid = kpList[(i + 1) % kpList.length] || wb.templateId;
+      const q = u.generateByTemplate(tid, 'standard');
+      q.id = 'Q' + (qs.length + 1);
+      q.section = `🔄 同考点变式 · ${u.num}`;
+      qs.push(q);
+    }
+    closeWrongBookModal();
+    state.phase = 'p2';
+    updateTopBarPills();
+    initRun('wrong_drill', 'SPRINT', 'standard', `📕 单题错因专项重练 · ${findKpMeta(wb.kp).name}（3题）`, qs, 0);
+    window.showToast('🔄 已为你生成 3 道换数变式题，立刻练透它！');
+  };
+
   window.openWrongBookModal = function () {
     closeNumpad();
     const nowDay = todayDay();
     const listHtml = state.wrongBook.length === 0
       ? '<div style="text-align:center;padding:24px;color:var(--muted);">🎉 活错题本空空如也！保持好状态去冲刺模拟考吧！</div>'
-      : state.wrongBook.map(w => {
+      : state.wrongBook.map((w, idx) => {
+        const meta = findKpMeta(w.kp);
         const due = nowDay >= w.nextDueDay;
         const badge = w.lastReviewDay === w.createdDay && w.nextDueDay > w.createdDay
           ? '<span class="tag warn">⏳ 待隔天复查移出</span>'
           : (due ? '<span class="tag err">🔥 可复练消错 (+2⭐)</span>' : '<span class="tag blue">待复查</span>');
-        return `<div class="wrong-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span class="tag">${findKpMeta(w.kp).unitNum} · ${findKpMeta(w.kp).name}</span>
-            ${badge}
+        const reasonText = w.reasonTag === '不确定(防假会)'
+          ? '虽然结果做对了，但当时标记了「不确定」，说明思路还不够稳。'
+          : (w.reasonTag || '做错');
+        const videoBtn = meta.video
+          ? `<a class="video-link-btn" style="padding:7px 12px;font-size:12.5px;" href="https://www.bilibili.com/video/${meta.video.bvid}" target="_blank" rel="noopener">📺 看 B 站精讲（${meta.video.duration}）</a>`
+          : '';
+        return `<div class="wb-card" id="wb-card-${idx}">
+          <button type="button" class="wb-card-head" onclick="toggleWrongCard(${idx})">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="tag err">第 ${idx + 1} 题</span>
+                <span class="tag">${meta.unitNum} · ${meta.name}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                ${badge}
+                <span class="wb-toggle-hint" id="wb-hint-${idx}">点击看错因与怎么改 ▾</span>
+              </div>
+            </div>
+            <div style="font-weight:800;font-size:13.5px;margin-top:7px;color:var(--ink);">${w.stem}</div>
+            <div style="font-size:12.5px;margin-top:5px;color:#334155;">之前填答：<b style="color:#DC2626;">${w.userAns}</b> ｜ 正确：<b style="color:#16A34A;">${w.correctAns}</b>（${w.reasonTag}）</div>
+          </button>
+          <div class="wb-card-detail">
+            <div class="review-analysis-box">
+              <div>🔍 <strong>错在哪了：</strong>${reasonText}</div>
+              <div>💡 <strong>怎么改 / 解析：</strong>${w.diag || '请对照下方核心公式重新核对计算步骤。'}</div>
+              ${meta.formula ? `<div>📌 <strong>核心公式：</strong>${meta.formula}</div>` : ''}
+              ${meta.pitfall ? `<div>🚨 <strong>易错提醒：</strong>${meta.pitfall}</div>` : ''}
+            </div>
+            ${w.scratchImg ? `<div style="margin-top:10px;"><div style="font-size:12px;font-weight:800;color:#475569;">✏️ 当时的手写演草纸：</div><img class="ink-thumb" src="${w.scratchImg}" alt="手写草稿"></div>` : ''}
+            <div class="wb-actions">
+              <button class="mini-btn primary" style="padding:7px 13px;" onclick="practiceSingleWrong('${w.id}')">🔄 换数重练这道题（3题专项）</button>
+              ${videoBtn}
+            </div>
           </div>
-          <div style="font-weight:800;font-size:13.5px;margin-top:6px;">${w.stem}</div>
-          <div style="font-size:12.5px;margin-top:4px;">之前填答：<b style="color:#DC2626;">${w.userAns}</b> ｜ 正确：<b>${w.correctAns}</b>（${w.reasonTag}）</div>
         </div>`;
       }).join('');
 
@@ -286,7 +348,7 @@
         <button class="secondary-btn" style="padding:7px 12px;" onclick="closeWrongBookModal()">关闭</button>
       </div>
       <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">
-        规则：做错或点「我不确定」会自动进来；重练时<b>自动换新数字</b>，当天做对先记订正，<b>隔天再来做对 1 次正式移出并奖 +2⭐</b>！
+        点击任意一道错题，即可查看<b>错在哪了、怎么改、核心公式与手写草稿</b>；重练时自动换新数字，跨次做对 2 次正式移出并奖 <b>+2⭐</b>！
       </p>
       ${state.wrongBook.length > 0 ? `<button class="green-btn" style="width:100%;margin-bottom:12px;" onclick="closeWrongBookModal();startSprintRun('wrong_drill')">🔥 立刻换数重练错题本（最多12题）</button>` : ''}
       <div>${listHtml}</div>

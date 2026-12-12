@@ -310,6 +310,25 @@ button:active { transform: scale(0.97); }
 .diag-box { margin-top: 10px; padding: 11px 14px; border-radius: 12px; background: #FFF7ED; border-left: 4px solid #F97316; font-size: 13.5px; color: #9A3412; }
 .wrong-review-details { margin-bottom: 14px; background: #fff; border: 1px solid #FECACA; border-radius: 16px; padding: 12px 16px; }
 .wrong-card { background: #FEF2F2; border-radius: 12px; padding: 12px; margin-top: 10px; }
+.wb-card {
+  background: #FEF2F2; border: 1.5px solid #FECACA; border-radius: 14px;
+  margin-top: 10px; overflow: hidden; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.wb-card.open { border-color: #F97316; box-shadow: 0 4px 14px rgba(249, 115, 22, 0.12); background: #FFFBFB; }
+.wb-card-head {
+  width: 100%; text-align: left; padding: 12px 14px; display: block; cursor: pointer;
+}
+.wb-card-head:active { transform: none; }
+.wb-toggle-hint {
+  font-size: 12px; font-weight: 800; color: #2563EB; display: inline-flex; align-items: center; gap: 4px;
+}
+.wb-card-detail {
+  display: none; padding: 0 14px 14px; border-top: 1px dashed #FECACA;
+}
+.wb-card.open .wb-card-detail { display: block; }
+.wb-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center;
+}
 .ink-thumb { max-width: 280px; border-radius: 10px; border: 1px solid #CBD5E1; background: #fff; margin-top: 6px; display: block; }
 
 /* Stage 3 Paper Question Review */
