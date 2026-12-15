@@ -190,8 +190,118 @@
     return { mode: 'mock', title: '⏱️ 45分钟期末全真模拟考（30题）', questions: qs, timedSec: 2700 };
   }
 
+  // 今日推荐复习任务（降低孩子决策成本：隔天到期错题优先 → 薄弱考点 → 未测单元）
+  function buildTodayTasks(wrongBook, kpStats) {
+    const nowDay = Math.floor(Date.now() / 86400000);
+    const allKps = getAllKps();
+    const tasks = [];
+
+    const dueWrongs = (wrongBook || []).filter(wb => nowDay >= wb.nextDueDay && !(kpStats[wb.kp] && kpStats[wb.kp].needsParent));
+    if (dueWrongs.length > 0) {
+      const mins = Math.max(4, Math.min(18, dueWrongs.length * 2));
+      tasks.push({
+        kind: 'due_wrong',
+        badge: '🔥 最高优先',
+        badgeCls: 'err',
+        title: `隔天复查消错（${dueWrongs.length} 题已到期）`,
+        sub: `约 ${mins} 分钟 · 跨次做对即可毕业并赢 +2⭐/题`,
+        btnText: '立刻消错 →',
+        action: `startSprintRun('wrong_drill')`
+      });
+    }
+
+    const escalated = allKps.filter(k => kpStats[k.id] && kpStats[k.id].needsParent);
+    if (escalated.length > 0) {
+      tasks.push({
+        kind: 'parent_unlock',
+        badge: '🔒 需家长',
+        badgeCls: 'err',
+        title: `${escalated.length} 个考点连续同因错 3 次，待家长讲透解锁`,
+        sub: `涉及：${escalated.slice(0, 2).map(k => k.name).join('、')}`,
+        btnText: '去家长区 →',
+        action: 'openParentModal()'
+      });
+    }
+
+    const weightRank = { high: 3, mid: 2, low: 1 };
+    const weakKps = allKps
+      .filter(k => {
+        const st = kpStats[k.id];
+        return st && st.status === 'weak' && !st.needsParent;
+      })
+      .sort((a, b) => (weightRank[b.weight] || 1) - (weightRank[a.weight] || 1));
+
+    for (const kp of weakKps) {
+      if (tasks.length >= 3) break;
+      tasks.push({
+        kind: 'weak_kp',
+        badge: '⚠️ 补短板',
+        badgeCls: 'warn',
+        title: `攻克薄弱点：${kp.unitNum} · ${kp.name}`,
+        sub: '约 5 分钟 · 看精讲 + 连对 3 题巩固过关',
+        btnText: '去闯关 →',
+        action: `openDirectKpMicro('${kp.id}')`
+      });
+    }
+
+    if (tasks.length < 3) {
+      const fixingKps = allKps
+        .filter(k => {
+          const st = kpStats[k.id];
+          return st && st.status === 'fixing' && !st.needsParent && !(wrongBook || []).some(w => w.kp === k.id && nowDay < w.nextDueDay);
+        })
+        .sort((a, b) => (weightRank[b.weight] || 1) - (weightRank[a.weight] || 1));
+      if (fixingKps.length > 0) {
+        const kp = fixingKps[0];
+        tasks.push({
+          kind: 'fix_kp',
+          badge: '🔧 冲绿灯',
+          badgeCls: 'blue',
+          title: `再巩固一次点亮绿灯：${kp.unitNum} · ${kp.name}`,
+          sub: '约 4 分钟 · 连对 3 题即可点亮 ✅ 已掌握（+2⭐）',
+          btnText: '去巩固 →',
+          action: `openDirectKpMicro('${kp.id}')`
+        });
+      }
+    }
+
+    if (tasks.length < 2) {
+      const nextUid = UNIT_IDS.find(uid => {
+        const u = window.MATH5A.UNITS[uid];
+        return u && u.kps.some(k => !kpStats[k.id] || kpStats[k.id].status !== 'ok');
+      }) || 'U1';
+      const u = window.MATH5A.UNITS[nextUid];
+      if (u) {
+        const cnt = u.getPaperCount ? u.getPaperCount('standard') : u.generatePaper('standard').questions.length;
+        tasks.push({
+          kind: 'unit_diag',
+          badge: '🌱 推荐摸底',
+          badgeCls: 'ok',
+          title: `完成【${u.num} · ${u.title}】校内标准诊断`,
+          sub: `约 ${Math.max(6, Math.round(cnt * 0.9))} 分钟 · 共 ${cnt} 题，快速找出本单元薄弱项`,
+          btnText: '开始诊断 →',
+          action: `startUnitRun('${u.id}','standard')`
+        });
+      }
+    }
+
+    if (tasks.length < 2) {
+      tasks.push({
+        kind: 'sprint_mock',
+        badge: '⏱️ 期末演练',
+        badgeCls: 'blue',
+        title: '做一套 45 分钟期末全真模拟考',
+        sub: '30 题覆盖全册 7 单元核心考点，检验冲刺成果',
+        btnText: '去模考 →',
+        action: `startSprintRun('mock')`
+      });
+    }
+
+    return tasks.slice(0, 3);
+  }
+
   window.MATH5A.SPRINT = {
-    UNIT_IDS, getAllKps,
+    UNIT_IDS, getAllKps, buildTodayTasks,
     generateCheckupPaper, generateWrongAndWeakPaper, generateCrossPaper, generateMockExam
   };
 })();

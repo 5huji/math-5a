@@ -139,18 +139,25 @@
     },
     u2_describe_transform: () => {
       const g = window.randInt(3, 6);
+      const shiftDir = window.pickOne(['向右', '向下']);
       const dir = window.pickOne(['顺时针', '逆时针']);
-      const ok = `先向右平移 ${g} 格，再绕点 O ${dir}旋转 90°`;
-      const ch = window.makeTextChoices(ok, [
-        `先向右平移 ${g} 格，再${dir}旋转 90°（未写旋转中心）`,
-        `向右移动 ${g}，再绕点 O 转一下`,
-        `绕点 O ${dir}旋转 180°`
-      ]);
+      const oppDir = dir === '顺时针' ? '逆时针' : '顺时针';
+      const wrongStep = g > 3 ? g - 1 : g + 1;
+      const ok = `先${shiftDir}平移 ${g} 格，再绕点 O ${dir}旋转 90°`;
+      const wrongs = [
+        `先${shiftDir}平移 ${g} 格，再${dir}旋转 90°`,
+        `先${shiftDir}平移 ${g} 格，再绕点 O ${oppDir}旋转 90°`,
+        `先${shiftDir}平移 ${g} 格，再绕点 O ${dir}旋转`,
+        `先${shiftDir}平移 ${wrongStep} 格，再绕点 O ${dir}旋转 90°`
+      ];
+      const pickWrongs = wrongs.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+      const ch = window.makeTextChoices(ok, pickWrongs);
       return {
         templateId: 'u2_describe_transform', kp: 'U2-05', section: '描述图形变换', type: 'choice',
-        stem: `下面哪句话【完整且准确】地描述了“图①向右移 ${g} 格并绕点 O ${dir}转 90° 到图②”？`,
-        svgSpec: null, options: ch.options, answer: ch.answer,
-        diag: '完整描述平移要说“方向+格数”，描述旋转要说“中心点+方向+角度”！'
+        stem: `观察示意图，下面哪句话【完整且准确】地描述了图①变到图②的运动过程？（ ）`,
+        svgSpec: { kind: 'transformDemo', shiftDir, shiftSteps: g, rotDir: dir, rotDeg: 90 },
+        options: ch.options, answer: ch.answer,
+        diag: `完整描述平移要说清「方向 + 格数」（${shiftDir}平移 ${g} 格），描述旋转要说清三要素「中心点 O + 方向（${dir}）+ 角度（90°）」！`
       };
     }
   };
@@ -214,11 +221,19 @@
     }
   };
 
+  function perKpCount(kp, tier) {
+    return tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : 2;
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : 2;
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -251,6 +266,6 @@
     id: 'U2', num: '第二单元', title: '图形的位置与运动', shortTitle: '2 位置与运动',
     desc: '数对(列,行)、平移、旋转90°、轴对称与图形变换描述（5考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

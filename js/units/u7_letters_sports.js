@@ -45,7 +45,7 @@
     },
     {
       id: 'U7-08', weight: 'mid', name: '用字母解决问题',
-      formula: '环形小路周长差 = 4(x+2)−4x = 8；两位数十位 b 个位 a 写作 10b + a',
+      formula: '环形小路周长差 = 4(x + 2×路宽) − 4x = 8×路宽（如路宽 1 m 时为 8 m）；两位数十位 b 个位 a 写作 10b + a',
       pitfall: '两位数不能直接写成 ba！环形小路外圈每条边左右两侧都多出了路宽，共多 2×路宽！',
       video: { title: '等式的性质与字母应用（清华附小）', duration: '3分43秒', bvid: 'BV1Qy411z7aV', cid: '1600383430' }
     },
@@ -68,13 +68,57 @@
         diag: `x 的 ${k} 倍是 ${k}x，再多 ${b} 就是 ${k}x + ${b}！`
       };
     },
+    u7_expr_rem: () => {
+      const m = window.pickOne([50, 80, 100]), k = window.randInt(3, 8);
+      const ch = window.makeTextChoices(`${m} - ${k}a`, [`${m} + ${k}a`, `${k}a - ${m}`, `(${m} - ${k})a`]);
+      return {
+        templateId: 'u7_expr_rem', kp: 'U7-01', section: '用字母表示剩余量', type: 'choice',
+        stem: `带 ${m} 元钱买了 ${k} 本单价为 a 元的笔记本，还剩下（ ）元。`,
+        svgSpec: null, options: ch.options, answer: ch.answer,
+        diag: `买 ${k} 本花去 ${k}a 元，剩下的钱 = 总钱数 − 花去的钱 = ${m} - ${k}a 元！`
+      };
+    },
     u7_write_rule: () => {
-      const ch = window.makeTextChoices('a²', ['2a', 'a + 2', '2 + a']);
+      const pool = [
+        { q: 'a × a 可以简写成（ ）。', ok: 'a²', wr: ['2a', 'a + 2', '2 + a'], diag: 'a × a 表示两个 a 相乘，简写成 a²；2a 表示 2 × a（两个 a 相加）。' },
+        { q: '1 × a 可以简写成（ ）。', ok: 'a', wr: ['1a', 'a + 1', 'a²'], diag: '1 与任何字母相乘，1 和乘号可以一起省略，1 × a = a。' },
+        { q: 'a × 4 规范的简写形式是（ ）。', ok: '4a', wr: ['a4', '4 + a', 'a⁴'], diag: '数与字母相乘，数字必须写在字母前面，a × 4 写作 4a。' },
+        { q: 'a + a 可以简写成（ ）。', ok: '2a', wr: ['a²', 'a + 2', '2 + a'], diag: '两个相同的数相加：a + a = 2 × a = 2a，注意不要写成 a²！' },
+        { q: 'a × b × 1 可以简写成（ ）。', ok: 'ab', wr: ['1ab', 'a + b', 'ab1'], diag: '字母之间乘号可省略，乘 1 也可省略，所以 a × b × 1 = ab。' }
+      ];
+      const it = window.pickOne(pool);
+      const ch = window.makeTextChoices(it.ok, it.wr);
       return {
         templateId: 'u7_write_rule', kp: 'U7-02', section: '含字母式子简写', type: 'choice',
-        stem: `a × a 可以简写成（ ）。`,
-        svgSpec: null, options: ch.options, answer: ch.answer,
-        diag: 'a × a 表示两个 a 相乘，简写成 a²；而 2a 表示 2 × a（两个 a 相加）。'
+        stem: it.q, svgSpec: null, options: ch.options, answer: ch.answer, diag: it.diag
+      };
+    },
+    u7_write_confuse: () => {
+      const pool = [
+        {
+          q: '下面哪一组两个式子【一定相等】？（ ）',
+          ok: 'm + m 和 2m',
+          wr: ['m² 和 2m', 'a × 1 和 a + 1', '4 × x 和 x + 4'],
+          diag: 'm + m 永远等于 2m；而 m² = m×m，只有 m=0 或 2 时才等于 2m。'
+        },
+        {
+          q: '下面哪个含字母式子的写法【不规范】？（ ）',
+          ok: 'x × 5 写成 x5',
+          wr: ['b × b 写成 b²', '1 × y 写成 y', '3 × a × b 写成 3ab'],
+          diag: '数字与字母相乘时，数字必须写在字母前面，应写作 5x 而不是 x5！'
+        },
+        {
+          q: '当 a = 5 时，关于 a² 和 2a 的说法正确的是（ ）。',
+          ok: 'a² = 25，2a = 10，两者不相等',
+          wr: ['a² = 10，2a = 10，两者相等', 'a² = 25，2a = 25，两者相等', 'a² = 7，2a = 10，两者不相等'],
+          diag: 'a² = 5×5 = 25，2a = 2×5 = 10，所以不相等！'
+        }
+      ];
+      const it = window.pickOne(pool);
+      const ch = window.makeTextChoices(it.ok, it.wr);
+      return {
+        templateId: 'u7_write_confuse', kp: 'U7-02', section: '字母写法易混辨析', type: 'choice',
+        stem: it.q, svgSpec: null, options: ch.options, answer: ch.answer, diag: it.diag
       };
     },
     u7_eval_sq: () => {
@@ -106,22 +150,53 @@
         answer: 4 * s, diag: `S = ${s}×${s} = ${s * s} cm²，C = 4×${s} = ${4 * s} cm。`
       };
     },
+    u7_rect_formula: () => {
+      const a = window.randInt(6, 15), b = window.randInt(3, 8);
+      return {
+        templateId: 'u7_rect_formula', kp: 'U7-04', section: '长方形字母公式求值', type: 'steps', scratch: false,
+        stem: `长方形长 a = ${a} cm、宽 b = ${b} cm，用字母公式 S = ab 和 C = 2(a + b) 分别求面积与周长：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: '① 面积 S = ab =', unit: 'cm²', expected: a * b }, { key: 'final', label: '② 周长 C = 2(a+b) =', unit: 'cm', expected: 2 * (a + b) }],
+        answer: 2 * (a + b), diag: `S = ${a}×${b} = ${a * b} cm²，C = 2×(${a}+${b}) = ${2 * (a + b)} cm。`
+      };
+    },
     u7_pattern_table: () => {
       const n = window.randInt(5, 12);
-      const isTable = window.randInt(0, 1) === 1;
-      if (isTable) {
+      const mode = window.randInt(0, 2);
+      if (mode === 0) {
         return {
           templateId: 'u7_pattern_table', kp: 'U7-05', section: '拼餐桌规律（教材P97例2）', type: 'number', unit: '人', scratch: true,
-          stem: `1 张餐桌可坐 4 人，2 张拼一起坐 6 人，3 张拼一起坐 8 人（规律 2a+2）。按这样拼下去，${n} 张餐桌一共可坐（ ）人。`,
+          stem: `按规律拼餐桌：1 张餐桌可坐 4 人，2 张拼一起坐 6 人，3 张拼一起坐 8 人……照这样拼下去，${n} 张餐桌一共可坐（ ）人。`,
           svgSpec: null, answer: 2 * n + 2,
-          diag: `代入公式 2a + 2 = 2×${n} + 2 = ${2 * n + 2} 人！`
+          diag: `观察前三项：4、6、8，第 1 张 4 人，每增加 1 张多 2 人，规律是 2n + 2；代入 n = ${n} 得 2×${n} + 2 = ${2 * n + 2} 人！`
+        };
+      }
+      if (mode === 1) {
+        return {
+          templateId: 'u7_pattern_table', kp: 'U7-05', section: '摆正方形小棒规律（教材P119）', type: 'number', unit: '根', scratch: true,
+          stem: `用小棒连着摆正方形：摆 1 个用 4 根，摆 2 个用 7 根，摆 3 个用 10 根……照这样摆下去，摆 ${n} 个正方形一共要用（ ）根小棒。`,
+          svgSpec: null, answer: 3 * n + 1,
+          diag: `观察前三项：4、7、10，每多摆 1 个正方形多 3 根，规律是 3n + 1；代入 n = ${n} 得 3×${n} + 1 = ${3 * n + 1} 根！`
         };
       }
       return {
-        templateId: 'u7_pattern_table', kp: 'U7-05', section: '摆小棒规律（教材P119）', type: 'number', unit: '根', scratch: true,
-        stem: `用小棒连着摆正方形：摆 1 个用 4 根，摆 2 个用 7 根，摆 3 个用 10 根（公式 3n+1）。摆 ${n} 个正方形要用（ ）根小棒。`,
-        svgSpec: null, answer: 3 * n + 1,
-        diag: `第 1 个 4 根，每多 1 个多 3 根 → 3×${n} + 1 = ${3 * n + 1} 根！`
+        templateId: 'u7_pattern_table', kp: 'U7-05', section: '摆三角形小棒规律', type: 'number', unit: '根', scratch: true,
+        stem: `用小棒连着摆三角形：摆 1 个用 3 根，摆 2 个用 5 根，摆 3 个用 7 根……照这样摆下去，摆 ${n} 个三角形一共要用（ ）根小棒。`,
+        svgSpec: null, answer: 2 * n + 1,
+        diag: `观察前三项：3、5、7，第 1 个 3 根，每多摆 1 个多 2 根，规律是 2n + 1；代入 n = ${n} 得 2×${n} + 1 = ${2 * n + 1} 根！`
+      };
+    },
+    u7_pattern_expr: () => {
+      const cases = [
+        { stem: '拼餐桌：1 张坐 4 人，2 张坐 6 人，3 张坐 8 人……拼 n 张餐桌一共可坐（ ）人。', ok: '2n + 2', wr: ['4n', '2n + 4', '3n + 1'], diag: '每多 1 张多坐 2 人：4 + 2(n - 1) = 2n + 2。' },
+        { stem: '连着摆正方形：1 个用 4 根小棒，2 个用 7 根，3 个用 10 根……摆 n 个需要（ ）根小棒。', ok: '3n + 1', wr: ['4n', '3n + 4', '2n + 2'], diag: '每多摆 1 个多 3 根：4 + 3(n - 1) = 3n + 1。' },
+        { stem: '连着摆三角形：1 个用 3 根小棒，2 个用 5 根，3 个用 7 根……摆 n 个需要（ ）根小棒。', ok: '2n + 1', wr: ['3n', '2n + 3', '3n - 1'], diag: '每多摆 1 个多 2 根：3 + 2(n - 1) = 2n + 1。' }
+      ];
+      const it = window.pickOne(cases);
+      const ch = window.makeTextChoices(it.ok, it.wr);
+      return {
+        templateId: 'u7_pattern_expr', kp: 'U7-05', section: '用字母总结规律', type: 'choice',
+        stem: it.stem, svgSpec: null, options: ch.options, answer: ch.answer, diag: it.diag
       };
     },
     u7_inv_val: () => {
@@ -133,6 +208,17 @@
         svgSpec: null,
         steps: [{ key: 's1', label: '① 先求 2a =', unit: '', expected: 2 * a }, { key: 'final', label: '② 餐桌数 a =', unit: '张', expected: a }],
         answer: a, diag: `先求 2a = ${tot} - 2 = ${2 * a}，再求 a = ${2 * a} ÷ 2 = ${a} 张！`
+      };
+    },
+    u7_inv_buy: () => {
+      const x = window.randInt(4, 15), k = window.randInt(3, 6), b = window.randInt(5, 18);
+      const tot = k * x + b;
+      return {
+        templateId: 'u7_inv_buy', kp: 'U7-06', section: '购物等量关系反求', type: 'steps', scratch: true,
+        stem: `买 ${k} 支单价为 x 元的彩笔和 1 本 ${b} 元的画册，一共花了 ${tot} 元（即 ${k}x + ${b} = ${tot}），分步求彩笔单价 x：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: `① 先求 ${k}x =`, unit: '元', expected: k * x }, { key: 'final', label: '② 每支彩笔 x =', unit: '元', expected: x }],
+        answer: x, diag: `先减去画册钱：${k}x = ${tot} - ${b} = ${k * x}，再除以 ${k} 得 x = ${x} 元！`
       };
     },
     u7_eq_prop: () => {
@@ -148,6 +234,24 @@
         diag: `设两边都等于一个具体数字（比如 50）代进去算一算，立刻就能看出 ${ans}！`
       };
     },
+    u7_eq_balance: () => {
+      const c = window.randInt(4, 18);
+      const mode = window.randInt(0, 1);
+      if (mode === 0) {
+        return {
+          templateId: 'u7_eq_balance', kp: 'U7-07', section: '等式性质填空', type: 'number', unit: '', scratch: false,
+          stem: `已知 m = n，根据等式的性质，如果 m + ${c} = n + （ ），括号里应填（ ）。`,
+          svgSpec: null, answer: c,
+          diag: `等式两边同时加上同一个数 ${c}，等式依然成立，所以填 ${c}。`
+        };
+      }
+      return {
+        templateId: 'u7_eq_balance', kp: 'U7-07', section: '等式性质填空', type: 'number', unit: '', scratch: false,
+        stem: `已知 2a = b，根据等式的性质，如果等式两边同时乘 ${c}，那么 ${2 * c}a = （ ）b，括号里应填（ ）。`,
+        svgSpec: null, answer: c,
+        diag: `左边 2a 乘 ${c} 变成 ${2 * c}a，右边 b 也要同时乘 ${c} 变成 ${c}b，所以填 ${c}。`
+      };
+    },
     u7_ring_diff: () => {
       const w = window.randInt(1, 4);
       const diffPerSide = 2 * w;
@@ -157,7 +261,7 @@
         stem: `如图，正方形水池边长为 x 米，四周修一条宽 ${w} m 的环形小路。求外圈周长比内圈长多少米：`,
         svgSpec: { kind: 'ringPath', xLabel: 'x', pathW: w },
         steps: [{ key: 's1', label: '① 外圈每条边比内圈多 =', unit: 'm', expected: diffPerSide }, { key: 'final', label: '② 外圈比内圈周长共长 =', unit: 'm', expected: ans }],
-        answer: ans, diag: `外圈每边两边各多 ${w} m 共多 ${diffPerSide} m，4 条边共多 4×${diffPerSide} = ${ans} m（与 x 大小无关）！`
+        answer: ans, diag: `外圈每边左右各多 ${w} m 共多 ${diffPerSide} m，周长差 = 4(x + 2×${w}) - 4x = 8×${w} = ${ans} m（与 x 大小无关）！`
       };
     },
     u7_two_digit: () => {
@@ -191,13 +295,13 @@
   };
 
   const KP_TMPLS = {
-    'U7-01': ['u7_expr_rel'],
-    'U7-02': ['u7_write_rule'],
+    'U7-01': ['u7_expr_rel', 'u7_expr_rem'],
+    'U7-02': ['u7_write_rule', 'u7_write_confuse'],
     'U7-03': ['u7_eval_sq', 'u7_eval_paren'],
-    'U7-04': ['u7_formula_law'],
-    'U7-05': ['u7_pattern_table'],
-    'U7-06': ['u7_inv_val'],
-    'U7-07': ['u7_eq_prop'],
+    'U7-04': ['u7_formula_law', 'u7_rect_formula'],
+    'U7-05': ['u7_pattern_table', 'u7_pattern_expr'],
+    'U7-06': ['u7_inv_val', 'u7_inv_buy'],
+    'U7-07': ['u7_eq_prop', 'u7_eq_balance'],
     'U7-08': ['u7_ring_diff', 'u7_two_digit'],
     'U7-09': ['u7_sports_games']
   };
@@ -259,11 +363,19 @@
     }
   };
 
+  function perKpCount(kp, tier) {
+    return tier === 'basic' ? 1 : (kp.weight === 'high' ? 2 : 1);
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? 1 : (kp.weight === 'high' ? 2 : 1);
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -296,6 +408,6 @@
     id: 'U7', num: '第七单元', title: '字母表达与体育数学', shortTitle: '7 字母与赛制',
     desc: '字母表示数/写法/求值/公式/规律/反推/性质/应用与赛制（9考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

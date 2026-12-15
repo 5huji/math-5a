@@ -15,8 +15,8 @@
     },
     {
       id: 'U6-03', weight: 'high', name: '梯形面积',
-      formula: 'S = (上底 + 下底) × 高 ÷ 2 ｜ 靠墙篱笆：上底+下底 = 篱笆长 − 高 ｜ 原木堆 = (顶层+底层)×层数÷2',
-      pitfall: '算梯形面积别忘 ÷2；已知梯形面积反求下底时，要先用「面积 × 2 ÷ 高」求出上下底之和，再减上底！',
+      formula: 'S = (上底 + 下底) × 高 ÷ 2 ｜ 斜腰靠墙梯形（高为垂直篱笆）：上底+下底 = 篱笆总长 − 高 ｜ 原木堆 = (顶层+底层)×层数÷2',
+      pitfall: '算梯形面积别忘 ÷2；靠墙梯形先看清哪条边靠墙不围；已知面积反求下底，先「面积 × 2 ÷ 高」再减上底！',
       video: { title: '梯形的面积（阿力精讲）', duration: '4分27秒', bvid: 'BV1uk67YzELb', cid: '27621920308' }
     },
     {
@@ -58,6 +58,24 @@
         diag: `平行四边形面积 = 底×对应高 = ${a}×${h} = ${a * h} cm²${tier === 'basic' ? '' : `（斜边 ${s} 是干扰项）`}。`
       };
     },
+    u6_para_inv: () => {
+      const a = window.randInt(6, 15), h = window.randInt(4, 11), area = a * h;
+      const askBase = window.randInt(0, 1) === 1;
+      if (askBase) {
+        return {
+          templateId: 'u6_para_inv', kp: 'U6-01', section: '平行四边形反求底', type: 'number', unit: 'cm', scratch: true,
+          stem: `一个平行四边形的面积是 ${area} cm²，对应的高是 ${h} cm，这条高对应的底是（ ）cm。`,
+          svgSpec: null, answer: a,
+          diag: `平行四边形反求底 = 面积 ÷ 高 = ${area} ÷ ${h} = ${a} cm（不用乘 2）。`
+        };
+      }
+      return {
+        templateId: 'u6_para_inv', kp: 'U6-01', section: '平行四边形反求高', type: 'number', unit: 'cm', scratch: true,
+        stem: `一个平行四边形的面积是 ${area} cm²，底是 ${a} cm，这条底对应的高是（ ）cm。`,
+        svgSpec: null, answer: h,
+        diag: `平行四边形反求高 = 面积 ÷ 底 = ${area} ÷ ${a} = ${h} cm（不用乘 2）。`
+      };
+    },
     u6_tri: (tier) => {
       if (tier === 'basic') {
         const a = window.randInt(3, 9) * 2, h = window.randInt(4, 11);
@@ -76,6 +94,21 @@
         diag: `反求高必须先×2：${area}×2÷${b} = ${h} cm！`
       };
     },
+    u6_tri_rt: () => {
+      const triples = [[6, 8, 10], [3, 4, 5], [9, 12, 15], [5, 12, 13], [8, 15, 17]];
+      const [a, b, c] = window.pickOne(triples);
+      const ans = a * b / 2;
+      return {
+        templateId: 'u6_tri_rt', kp: 'U6-02', section: '直角三角形面积', type: 'number', unit: 'cm²', scratch: true,
+        stem: `如图，直角三角形三条边分别是 ${a} cm、${b} cm、${c} cm，它的面积是（ ）cm²。`,
+        svgSpec: { kind: 'rtTri', a, b, c }, answer: ans,
+        mistakes: [
+          { value: String(a * b), reason: '计算三角形面积忘了 ÷ 2' },
+          { value: String(b * c / 2), reason: '误用斜边当高，直角三角形应找两条直角边相乘 ÷ 2' }
+        ],
+        diag: `直角三角形两条直角边互为底和高（斜边 ${c} cm 最长不能当底或高）：${a}×${b}÷2 = ${ans} cm²！`
+      };
+    },
     u6_trap_fence: (tier) => {
       if (tier === 'basic') {
         const a = window.randInt(3, 8), b = a + window.randInt(2, 6), h = window.randInt(2, 5) * 2;
@@ -90,34 +123,82 @@
       const h = window.randInt(3, 6) * 2, ab = window.randInt(14, 30), tot = ab + h;
       const ans = ab * h / 2;
       return {
-        templateId: 'u6_trap_fence', kp: 'U6-03', section: '靠墙篱笆梯形', type: 'steps', scratch: true,
-        stem: `用 ${tot} m 长的篱笆靠墙围成高 ${h} m 的直角梯形菜地（靠墙一面不围），分步求面积：`,
+        templateId: 'u6_trap_fence', kp: 'U6-03', section: '斜腰靠墙篱笆梯形', type: 'steps', scratch: true,
+        stem: `如图，用 ${tot} m 长的篱笆围成直角梯形菜地，斜腰靠墙不围，垂直于上下底的一条篱笆长 ${h} m（即梯形的高），分步求菜地面积：`,
         svgSpec: { kind: 'fence', tot, h },
         steps: [{ key: 's1', label: '① 上底 + 下底 =', unit: 'm', expected: ab }, { key: 'final', label: '② 菜地面积 =', unit: 'm²', expected: ans }],
-        answer: ans, diag: `上底+下底 = ${tot}-${h} = ${ab} m，面积 = ${ab}×${h}÷2 = ${ans} m²。`
+        answer: ans, diag: `斜腰靠墙不围，三面篱笆 = 上底 + 下底 + 高，所以上底+下底 = ${tot} - ${h} = ${ab} m，面积 = ${ab}×${h}÷2 = ${ans} m²。`
+      };
+    },
+    u6_trap_inv: () => {
+      const isLogs = window.randInt(0, 1) === 1;
+      if (isLogs) {
+        const top = window.randInt(3, 6), layers = window.randInt(4, 7), bot = top + layers - 1;
+        const ans = (top + bot) * layers / 2;
+        return {
+          templateId: 'u6_trap_inv', kp: 'U6-03', section: '梯形原木堆模型', type: 'number', unit: '根', scratch: true,
+          stem: `工地堆放了一批圆木，最顶层有 ${top} 根，最底层有 ${bot} 根，每相邻两层相差 1 根（共 ${layers} 层），这堆圆木一共有（ ）根。`,
+          svgSpec: null, answer: ans,
+          mistakes: [{ value: String((top + bot) * layers), reason: '梯形公式忘了 ÷ 2' }],
+          diag: `圆木总根数 = (顶层 + 底层) × 层数 ÷ 2 = (${top} + ${bot}) × ${layers} ÷ 2 = ${ans} 根！`
+        };
+      }
+      const a = window.randInt(4, 9), b = a + window.randInt(3, 8), h = window.randInt(2, 5) * 2;
+      const area = (a + b) * h / 2;
+      return {
+        templateId: 'u6_trap_inv', kp: 'U6-03', section: '梯形面积反求下底', type: 'steps', scratch: true,
+        stem: `一个梯形的面积是 ${area} cm²，高是 ${h} cm，上底是 ${a} cm，分步求下底长：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: '① 上底 + 下底 =', unit: 'cm', expected: a + b }, { key: 'final', label: '② 下底长 =', unit: 'cm', expected: b }],
+        answer: b, diag: `先算上下底之和 = 面积×2÷高 = ${area}×2÷${h} = ${a + b} cm，再减上底得下底 = ${a + b} - ${a} = ${b} cm！`
       };
     },
     u6_combo_shape: () => {
       const l = window.randInt(8, 14), w = window.randInt(5, 8), ca = window.randInt(2, 4) * 2, ch = window.randInt(2, 4);
       const triA = ca * ch / 2, rem = l * w - triA;
       return {
-        templateId: 'u6_combo_shape', kp: 'U6-04', section: '组合图形割补', type: 'steps', scratch: true,
+        templateId: 'u6_combo_shape', kp: 'U6-04', section: '组合图形添补（剪角）', type: 'steps', scratch: true,
         stem: `如图，从长 ${l} cm、宽 ${w} cm 的长方形右上角剪去底 ${ca} cm、高 ${ch} cm 的三角形，求剩余面积：`,
         svgSpec: { kind: 'cutRect', l, w, ca, ch },
         steps: [{ key: 's1', label: '① 剪去三角形 =', unit: 'cm²', expected: triA }, { key: 'final', label: '② 剩余蓝色面积 =', unit: 'cm²', expected: rem }],
         answer: rem, diag: `大长方形 ${l * w} - 三角形 ${triA} = ${rem} cm²。`
       };
     },
+    u6_combo_house: () => {
+      const l = window.randInt(3, 7) * 2, w = window.randInt(4, 8), th = window.randInt(2, 5);
+      const rectA = l * w, triA = l * th / 2, tot = rectA + triA;
+      return {
+        templateId: 'u6_combo_house', kp: 'U6-04', section: '组合图形分割（房屋山墙）', type: 'steps', scratch: true,
+        stem: `如图，一面房子侧面墙由下方长 ${l} m、宽 ${w} m 的长方形和上方高 ${th} m 的三角形屋顶组成，分步求墙面总面积：`,
+        svgSpec: { kind: 'house', l, w, th },
+        steps: [{ key: 's1', label: '① 屋顶三角形面积 =', unit: 'm²', expected: triA }, { key: 'final', label: '② 墙面总面积 =', unit: 'm²', expected: tot }],
+        answer: tot, diag: `分割法相加：三角形 ${l}×${th}÷2 = ${triA} m²，长方形 ${l}×${w} = ${rectA} m²，合计 ${tot} m²。`
+      };
+    },
+    u6_combo_lshape: () => {
+      const l = window.randInt(10, 16), w = window.randInt(7, 11);
+      const cl = window.randInt(3, 6), cw = window.randInt(2, 4);
+      const cutA = cl * cw, rem = l * w - cutA;
+      return {
+        templateId: 'u6_combo_lshape', kp: 'U6-04', section: '组合图形添补（L形菜地）', type: 'steps', scratch: true,
+        stem: `如图，一块 L 形菜地原本长 ${l} m、宽 ${w} m，右上角缺口长 ${cl} m、宽 ${cw} m，分步求菜地实际面积：`,
+        svgSpec: { kind: 'lShape', l, w, cl, cw },
+        steps: [{ key: 's1', label: '① 右上角缺口面积 =', unit: 'm²', expected: cutA }, { key: 'final', label: '② L形菜地实际面积 =', unit: 'm²', expected: rem }],
+        answer: rem, diag: `添补法：大长方形 ${l}×${w} = ${l * w} m²，减去缺口 ${cl}×${cw} = ${cutA} m²，得 ${rem} m²。`
+      };
+    },
     u6_grid_est: (tier) => {
-      const full = window.randInt(15, 38), half = window.randInt(4, 14) * 2;
+      const cw = window.randInt(3, 6), rh = window.randInt(2, 4);
+      const full = cw * rh, half = 2 * (cw + rh);
       const cellArea = tier === 'hard' ? window.pickOne([2, 4, 16]) : 1;
+      const unit = cellArea === 1 ? 'cm²' : 'm²';
       const totCells = full + half / 2;
       const ans = window.DEC.str(window.DEC.mul(totCells, cellArea));
       return {
-        templateId: 'u6_grid_est', kp: 'U6-05', section: '方格估算（教材P86）', type: 'number', unit: cellArea === 1 ? 'cm²' : 'm²', scratch: true,
-        stem: `在方格纸（每小格表示 ${cellArea} ${cellArea === 1 ? 'cm²' : 'm²'}）上估算荒地面积：满格 ${full} 格，不满一格 ${half} 格（按半格算），总面积约（ ）${cellArea === 1 ? 'cm²' : 'm²'}。`,
-        svgSpec: null, answer: ans,
-        diag: `共有 ${full} + ${half}÷2 = ${totCells} 格，再乘每格 ${cellArea} = ${ans}。`
+        templateId: 'u6_grid_est', kp: 'U6-05', section: '方格估算（教材P86）', type: 'number', unit, scratch: true,
+        stem: `如图，在方格纸（每小格表示 ${cellArea} ${unit}）上估算绿色不规则图形的面积：满格 ${full} 格，不满一格 ${half} 格（不满一格按半格算），总面积约（ ）${unit}。`,
+        svgSpec: { kind: 'gridEst', cw, rh, cellArea, unit }, answer: ans,
+        diag: `共有 ${full} + ${half}÷2 = ${totCells} 格，再乘每格 ${cellArea} ${unit} = ${ans} ${unit}。`
       };
     },
     u6_hm_km: (tier) => {
@@ -147,6 +228,19 @@
         diag: `1 hm² = 10000 m²，小化大除以 10000（左移4位），得 ${ans} hm²。`
       };
     },
+    u6_hm_field: () => {
+      const len = window.pickOne([200, 250, 300, 400, 500]);
+      const wid = window.pickOne([100, 120, 150, 200]);
+      const m2 = len * wid;
+      const hm2 = window.DEC.str(window.DEC.shift(m2, -4));
+      return {
+        templateId: 'u6_hm_field', kp: 'U6-06', section: '农田面积与公顷换算', type: 'steps', scratch: true,
+        stem: `一块长方形试验田长 ${len} m、宽 ${wid} m，分步求它的面积合多少公顷：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: '① 试验田面积 =', unit: 'm²', expected: m2 }, { key: 'final', label: '② 合多少公顷 =', unit: 'hm²', expected: hm2 }],
+        answer: hm2, diag: `先算 ${len}×${wid} = ${m2} m²，再除以 10000 化公顷得 ${hm2} hm²！`
+      };
+    },
     u6_trap_max_shape: () => {
       const a = window.randInt(5, 9), b = a + window.randInt(3, 7), h = window.randInt(2, 5) * 2;
       const maxTri = b * h / 2, maxPara = a * h;
@@ -161,12 +255,12 @@
   };
 
   const KP_TMPLS = {
-    'U6-01': ['u6_para'],
-    'U6-02': ['u6_tri'],
-    'U6-03': ['u6_trap_fence'],
-    'U6-04': ['u6_combo_shape'],
+    'U6-01': ['u6_para', 'u6_para_inv'],
+    'U6-02': ['u6_tri', 'u6_tri_rt'],
+    'U6-03': ['u6_trap_fence', 'u6_trap_inv'],
+    'U6-04': ['u6_combo_shape', 'u6_combo_house', 'u6_combo_lshape'],
     'U6-05': ['u6_grid_est'],
-    'U6-06': ['u6_hm_km'],
+    'U6-06': ['u6_hm_km', 'u6_hm_field'],
     'U6-07': ['u6_trap_max_shape']
   };
 
@@ -229,11 +323,19 @@
     }
   };
 
+  function perKpCount(kp) {
+    return kp.weight === 'high' ? 2 : 1;
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : (kp.weight === 'high' ? 2 : 1);
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -266,6 +368,6 @@
     id: 'U6', num: '第六单元', title: '多边形面积的计算', shortTitle: '6 多边形面积',
     desc: '平行四边形/三角形/梯形/组合/估算、梯形拆分与公顷/平方千米（7考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

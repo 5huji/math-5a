@@ -329,11 +329,19 @@
     }
   };
 
+  function perKpCount(kp, tier) {
+    return tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : 2;
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : (kp.weight === 'high' ? 2 : 2);
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -366,6 +374,6 @@
     id: 'U1', num: '第一单元', title: '小数的意义和性质', shortTitle: '1 小数意义性质',
     desc: '数位读写、性质、比大小、小数点移动、名数改写与近似数（7考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

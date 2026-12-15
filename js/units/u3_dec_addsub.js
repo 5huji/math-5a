@@ -94,18 +94,40 @@
       };
     },
     u3_estimate_buy: () => {
-      const p1 = window.r2(window.randInt(12, 18) + window.randInt(6, 9) / 10);
-      const p2 = window.r2(window.randInt(14, 21) + window.randInt(6, 9) / 10);
-      const p3 = window.r2(window.randInt(5, 8) + window.randInt(6, 9) / 10);
+      const budget = window.pickOne([50, 60, 80]);
+      const wantEnough = window.randInt(0, 1) === 1;
+      let p1, p2, p3, estSum, estDesc;
+      if (wantEnough) {
+        // 往大估总和 <= budget，确保单向估算必能判定「够」
+        const target = budget - window.randInt(0, 3);
+        const u1 = window.randInt(Math.floor(target * 0.28), Math.floor(target * 0.38));
+        const u2 = window.randInt(Math.floor(target * 0.28), Math.floor(target * 0.38));
+        const u3 = target - u1 - u2;
+        p1 = window.r2((u1 - 1) + window.randInt(5, 9) / 10);
+        p2 = window.r2((u2 - 1) + window.randInt(5, 9) / 10);
+        p3 = window.r2((u3 - 1) + window.randInt(5, 9) / 10);
+        estSum = u1 + u2 + u3;
+        estDesc = `往大估：${u1} + ${u2} + ${u3} = ${estSum} 元 ≤ ${budget} 元，往大估都够，所以一定够！`;
+      } else {
+        // 往小估总和 > budget，确保单向估算必能判定「不够」
+        const target = budget + window.randInt(1, 5);
+        const d1 = window.randInt(Math.floor(target * 0.28), Math.floor(target * 0.38));
+        const d2 = window.randInt(Math.floor(target * 0.28), Math.floor(target * 0.38));
+        const d3 = target - d1 - d2;
+        p1 = window.r2(d1 + window.randInt(1, 5) / 10);
+        p2 = window.r2(d2 + window.randInt(1, 5) / 10);
+        p3 = window.r2(d3 + window.randInt(1, 5) / 10);
+        estSum = d1 + d2 + d3;
+        estDesc = `往小估：${d1} + ${d2} + ${d3} = ${estSum} 元 ＞ ${budget} 元，往小估都不够，所以一定不够！`;
+      }
       const sum = window.DEC.add(window.DEC.add(p1, p2), p3);
-      const budget = 50;
       const enough = window.DEC.cmp(sum, budget) <= 0;
-      const ch = window.makeTextChoices(enough ? '够' : '不够', [enough ? '不够' : '够', '差很多', '无法判断']);
+      const ch = window.makeTextChoices(enough ? '够' : '不够', [enough ? '不够' : '够', '刚好花完', '无法判断']);
       return {
         templateId: 'u3_estimate_buy', kp: 'U3-03', section: '估算钱够不够', type: 'choice',
         stem: `妈妈带 ${budget} 元买三样东西：${p1} 元、${p2} 元、${p3} 元，带的钱（ ）。`,
         svgSpec: null, options: ch.options, answer: ch.answer,
-        diag: `三样实际共 ${window.DEC.str(sum)} 元（用往大估/往小估快速判断），所以带 ${budget} 元${enough ? '够' : '不够'}。`
+        diag: `${estDesc}（精确核对：${p1} + ${p2} + ${p3} = ${window.DEC.str(sum)} 元）`
       };
     },
     u3_mistake_diff: () => {
@@ -214,11 +236,19 @@
     }
   };
 
+  function perKpCount(kp, tier) {
+    return tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : 2;
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? (kp.weight === 'high' ? 2 : 1) : 2;
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -251,6 +281,6 @@
     id: 'U3', num: '第三单元', title: '小数加减法', shortTitle: '3 小数加减',
     desc: '小数加减竖式、运算律、估算、看错数位与多步应用题（5考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

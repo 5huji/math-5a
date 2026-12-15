@@ -143,11 +143,11 @@
       </div>`;
     const hmHtml = allKps.map(k => {
       const st = state.kpStats[k.id];
+      const vMeta = getKpVisualMeta(k.id);
       const status = st ? st.status : 'untested';
       const cls = status === 'ok' ? 'ok' : status === 'weak' ? 'weak' : status === 'fixing' ? 'fixing' : '';
-      const badge = (st && st.needsParent) ? '🔒 待家长' : status === 'ok' ? '✅ 已掌握' : status === 'weak' ? '⚠️ 薄弱' : status === 'fixing' ? '🔧 修复中' : '○ 未测';
       const rate = st && st.attempts > 0 ? `${st.correct}/${st.attempts}对` : '';
-      return `<div class="hm-cell ${cls}"><div>${k.unitNum.replace('第', '').replace('单元', '')}·${k.name}</div><div style="font-size:11px;margin-top:2px;opacity:0.85;">${badge} ${rate}</div></div>`;
+      return `<div class="hm-cell ${cls}"><div>${k.unitNum.replace('第', '').replace('单元', '')}·${k.name}</div><div style="font-size:11px;margin-top:2px;opacity:0.85;">${vMeta.tabLabel} ${rate}</div></div>`;
     }).join('');
 
     const recentWrongsHtml = state.wrongBook.length === 0
@@ -219,7 +219,7 @@
       saveState();
     }
     window.openParentModal();
-    if (state.phase === 'p2') renderSprintHub();
+    if (state.phase === 'p2') renderSprintCenter();
     window.showToast(`🔓 已解锁 ${kpId}，恢复自动出题巩固！`);
   };
 
@@ -302,14 +302,16 @@
       : state.wrongBook.map((w, idx) => {
         const meta = findKpMeta(w.kp);
         const due = nowDay >= w.nextDueDay;
-        const badge = w.lastReviewDay === w.createdDay && w.nextDueDay > w.createdDay
-          ? '<span class="tag warn">⏳ 待隔天复查移出</span>'
-          : (due ? '<span class="tag err">🔥 可复练消错 (+2⭐)</span>' : '<span class="tag blue">待复查</span>');
+        const passes = w.passes || 0;
+        const badge = (passes >= 1 && !due)
+          ? `<span class="tag warn">🔧 已巩固 ${passes}/${PASSES_TO_GRADUATE} · 待隔天复查</span>`
+          : (due ? '<span class="tag err">🔥 已到期可复练消错 (+2⭐)</span>' : '<span class="tag blue">⏳ 待隔天复查</span>');
         const reasonText = w.reasonTag === '不确定(防假会)'
           ? '虽然结果做对了，但当时标记了「不确定」，说明思路还不够稳。'
           : (w.reasonTag || '做错');
+        const microBtn = `<button class="mini-btn" style="padding:7px 12px;" onclick="closeWrongBookModal();openDirectKpMicro('${w.kp}')">🎬 看考点精讲 + 3题巩固</button>`;
         const videoBtn = meta.video
-          ? `<a class="video-link-btn" style="padding:7px 12px;font-size:12.5px;" href="https://www.bilibili.com/video/${meta.video.bvid}" target="_blank" rel="noopener">📺 看 B 站精讲（${meta.video.duration}）</a>`
+          ? `<a class="video-ext-link" href="https://www.bilibili.com/video/${meta.video.bvid}" target="_blank" rel="noopener">原页参考 ↗</a>`
           : '';
         return `<div class="wb-card" id="wb-card-${idx}">
           <button type="button" class="wb-card-head" onclick="toggleWrongCard(${idx})">
@@ -336,6 +338,7 @@
             ${w.scratchImg ? `<div style="margin-top:10px;"><div style="font-size:12px;font-weight:800;color:#475569;">✏️ 当时的手写演草纸：</div><img class="ink-thumb" src="${w.scratchImg}" alt="手写草稿"></div>` : ''}
             <div class="wb-actions">
               <button class="mini-btn primary" style="padding:7px 13px;" onclick="practiceSingleWrong('${w.id}')">🔄 换数重练这道题（3题专项）</button>
+              ${microBtn}
               ${videoBtn}
             </div>
           </div>
@@ -380,7 +383,7 @@
       <table class="rule-table">
         <tr><th>行为</th><th>星星奖励（越补短板越划算）</th></tr>
         <tr><td>📕 隔天复查消灭 1 道错题本旧题</td><td><b>+2 ⭐</b> / 题（不设上限）</td></tr>
-        <tr><td>🎬 微闭环连对 3 题点亮绿灯</td><td><b>+2 🌟</b> 攻克短板星</td></tr>
+        <tr><td>🎬 微闭环攻克短板点亮 ✅ 已掌握</td><td><b>+2 🌟</b> 攻克短板星</td></tr>
         <tr><td>🩺 期末冲刺卷 / 模拟考 80 分以上</td><td><b>+2 ～ +4 ⭐</b></td></tr>
         <tr><td>🔁 已全绿单元重复刷卷</td><td>每单元封顶仅 <b>+1 ⭐</b>（鼓励去啃薄弱点）</td></tr>
       </table>
@@ -447,16 +450,75 @@
     window.showToast(`📘 已切换：${curUnit().num}《${curUnit().title}》`);
   };
 
+  function renderTodayTasksHTML() {
+    if (!window.MATH5A.SPRINT || !window.MATH5A.SPRINT.buildTodayTasks) return '';
+    const tasks = window.MATH5A.SPRINT.buildTodayTasks(state.wrongBook, state.kpStats);
+    if (!tasks.length) return '';
+    const rows = tasks.map(t => `
+      <div class="today-task-item">
+        <div class="today-task-item-left">
+          <div class="today-task-title"><span class="tag ${t.badgeCls}">${t.badge}</span><span>${t.title}</span></div>
+          <div class="today-task-sub">${t.sub}</div>
+        </div>
+        <button class="primary-btn" style="padding:8px 14px;font-size:13px;white-space:nowrap;" onclick="${t.action}">${t.btnText}</button>
+      </div>
+    `).join('');
+    return `
+      <section class="today-task-card" id="today-task-card">
+        <div class="today-task-head">
+          <strong style="font-size:15.5px;color:#0369A1;">🗓️ 今日推荐复习任务（不用纠结，按顺序点就行）</strong>
+          <span class="tag blue">共 ${tasks.length} 项建议 · 也可自由选下方单元</span>
+        </div>
+        <div class="today-task-list">${rows}</div>
+      </section>
+    `;
+  }
+
+  window.openDirectKpMicro = function (kpId) {
+    closeNumpad();
+    clearTimer();
+    const meta = findKpMeta(kpId);
+    state.unitId = meta.unitId;
+    state.activeRun = {
+      runId: `micro_${Date.now().toString(36)}`,
+      mode: 'direct_micro',
+      unitId: meta.unitId,
+      tier: 'standard',
+      title: `🎯 考点微课专项巩固 · ${meta.unitNum} ${meta.name}`,
+      questions: [],
+      qIdx: 0, answers: {}, uncertain: {}, scratches: {}, aiReviews: {},
+      submitted: true, score: 0, earnedStars: 0, weakKps: [kpId], wrongDetails: [],
+      questionResults: [], reviewIdx: 0, reviewFilter: 'all',
+      activeKp: kpId,
+      postBank: {}, postAnswers: {}, kpChecked: {}, kpPassed: {}, kpPassOutcome: {}, microScratches: {},
+      timedSec: 0, remainingSec: 0
+    };
+    saveState();
+    document.getElementById('phase-1-wrap').style.display = state.phase === 'p1' ? 'block' : 'none';
+    document.getElementById('phase-2-wrap').style.display = 'none';
+    document.getElementById('stage-1').classList.remove('active');
+    document.getElementById('stage-2').classList.remove('active');
+    document.getElementById('stage-3').classList.add('active');
+    if (state.phase === 'p1') {
+      renderUnitStrip();
+      [1, 2, 3].forEach(i => document.getElementById('tab-' + i).classList.toggle('active', i === 3));
+    }
+    renderStage3();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   function renderStage1() {
     const u = curUnit();
-    const qCntBasic = u.kps.length * (u.id === 'U3' || u.id === 'U4' ? 3 : 2);
-    const qCntStd = u.kps.length * 3;
+    const qCntBasic = u.getPaperCount ? u.getPaperCount('basic') : u.generatePaper('basic').questions.length;
+    const qCntStd = u.getPaperCount ? u.getPaperCount('standard') : u.generatePaper('standard').questions.length;
+    const qCntHard = u.getPaperCount ? u.getPaperCount('hard') : u.generatePaper('hard').questions.length;
     document.getElementById('stage-1').innerHTML = `
+      ${renderTodayTasksHTML()}
       ${u.renderWarmup()}
       <div class="start-tier-box">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <strong style="font-size:16px;">🚀 开始【${u.num} · ${u.title}】单元诊断（按 ${u.kps.length} 个考点数动态出题）：</strong>
-          <span class="tag gold">每考点抽 2~3 题 · 每次重抽数字</span>
+          <span class="tag gold">按考点权重动态抽题 · 每次重抽数字</span>
         </div>
         <div class="tier-grid-3">
           <button class="tier-launch basic" onclick="startUnitRun('${u.id}','basic')">
@@ -468,7 +530,7 @@
             <span style="font-size:12.5px;color:#475569;">全考点典型陷阱+应用题，约12分钟 →</span>
           </button>
           <button class="tier-launch hard" onclick="startUnitRun('${u.id}','hard')">
-            <strong style="font-size:15.5px;color:#5B21B6;">🚀 拔高拓展（${qCntStd}题）</strong>
+            <strong style="font-size:15.5px;color:#5B21B6;">🚀 拔高拓展（${qCntHard}题）</strong>
             <span style="font-size:12.5px;color:#475569;">含思考题反推、复杂单位与变式 →</span>
           </button>
         </div>
@@ -531,6 +593,7 @@
         </div>
         <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="openParentModal()">📊 查看${allKps.length}考点热力图</button>
       </div>
+      ${renderTodayTasksHTML()}
       ${lastBannerHtml}
 
       <div class="sprint-grid">
@@ -574,8 +637,8 @@
       qIdx: 0, answers: {}, uncertain: {}, scratches: {}, aiReviews: {},
       submitted: false, score: 0, earnedStars: 0, weakKps: [], wrongDetails: [],
       questionResults: [], reviewIdx: 0, reviewFilter: 'all',
-      activeKp: questions[0] ? questions[0].kp : 'U1_KP1',
-      postBank: {}, postAnswers: {}, kpChecked: {},
+      activeKp: questions[0] ? questions[0].kp : 'U1-01',
+      postBank: {}, postAnswers: {}, kpChecked: {}, kpPassed: {}, kpPassOutcome: {}, microScratches: {},
       timedSec, remainingSec: timedSec
     };
     saveState();
@@ -1016,7 +1079,13 @@
       if (hit) return hit.reason;
     }
     const ratio = window.DEC.powerOfTenRatio(norm, expectedVal);
-    if (ratio) return `小数点位置错（差了 ${ratio} 倍）`;
+    if (ratio) {
+      const absK = Math.abs(ratio);
+      const factor = Math.pow(10, absK);
+      return ratio > 0
+        ? `小数点位置错（比正确答案扩大了 ${factor} 倍，小数点向右多移了 ${absK} 位）`
+        : `小数点位置错（比正确答案缩小到 1/${factor}，小数点向左多移了 ${absK} 位）`;
+    }
     return '做错';
   }
 
@@ -1050,18 +1119,62 @@
     return gradeDetail(q, ans).status === 'correct';
   }
 
+  const _kpNonChoiceCache = {};
+  function kpHasNonChoiceTemplate(kpId) {
+    if (_kpNonChoiceCache[kpId] !== undefined) return _kpNonChoiceCache[kpId];
+    const meta = findKpMeta(kpId);
+    const u = window.MATH5A.UNITS[meta.unitId];
+    if (!u || !u.kpTemplates || !u.kpTemplates[kpId]) return false;
+    const has = u.kpTemplates[kpId].some(tid => {
+      const fn = u.templates && u.templates[tid];
+      if (!fn) return false;
+      try { return fn('standard').type !== 'choice'; } catch (_) { return false; }
+    });
+    _kpNonChoiceCache[kpId] = has;
+    return has;
+  }
+
   function computeKpStatus(kpId, st) {
     if (st.needsParent) return 'weak';
-    const openWrongs = state.wrongBook.filter(w => w.kp === kpId).length;
+    const openWrongs = state.wrongBook.filter(w => w.kp === kpId);
     const hist = st.history || [];
-    if (openWrongs === 0 && hist.length >= MASTERY_WINDOW) {
+    if (openWrongs.length === 0 && hist.length >= MASTERY_WINDOW) {
       const recent = hist.slice(-MASTERY_WINDOW);
       if (recent.every(h => h.ok && !h.unsure)) return 'ok';
     }
-    if (openWrongs > 0) return 'fixing';
+    if (openWrongs.length > 0) {
+      const allConsolidated = openWrongs.every(w => (w.passes || 0) >= 1);
+      return allConsolidated ? 'fixing' : 'weak';
+    }
     if (!hist.length) return 'untested';
     const last = hist[hist.length - 1];
     return (last.ok && !last.unsure) ? 'fixing' : 'weak';
+  }
+
+  function getKpVisualMeta(kpId) {
+    const st = state.kpStats[kpId];
+    const openWrongs = state.wrongBook.filter(w => w.kp === kpId);
+    const status = st ? st.status : 'untested';
+    if (st && st.needsParent) {
+      return { tabCls: 'weak', tagCls: 'err', tabLabel: '🔒 待家长', headLabel: '🔒 待家长讲透解锁', pendingReview: false };
+    }
+    if (status === 'ok') {
+      return { tabCls: 'fixed', tagCls: 'ok', tabLabel: '✅ 已掌握', headLabel: '✅ 已掌握', pendingReview: false };
+    }
+    if (openWrongs.length > 0) {
+      const allConsolidated = openWrongs.every(w => (w.passes || 0) >= 1);
+      if (allConsolidated) {
+        return { tabCls: 'fixing', tagCls: 'warn', tabLabel: '🔧 待隔天复查', headLabel: '🔧 待隔天复查', pendingReview: true };
+      }
+      return { tabCls: 'weak', tagCls: 'err', tabLabel: '⚠️ 薄弱缺口', headLabel: '⚠️ 薄弱缺口', pendingReview: false };
+    }
+    if (status === 'weak') {
+      return { tabCls: 'weak', tagCls: 'err', tabLabel: '⚠️ 薄弱缺口', headLabel: '⚠️ 薄弱缺口', pendingReview: false };
+    }
+    if (status === 'fixing') {
+      return { tabCls: 'fixing', tagCls: 'blue', tabLabel: '🔧 巩固中', headLabel: '🔧 巩固中', pendingReview: false };
+    }
+    return { tabCls: '', tagCls: '', tabLabel: '○ 未测', headLabel: '○ 未测', pendingReview: false };
   }
 
   function formatUserAns(q, ans) {
@@ -1162,7 +1275,7 @@
               wb.lastReviewDay = nowDay;
               wb.nextDueDay = nowDay + 1;
             }
-            const needNonChoice = q.type !== 'choice' || wb.nonChoicePasses >= 1;
+            const needNonChoice = !kpHasNonChoiceTemplate(q.kp) || q.type !== 'choice' || wb.nonChoicePasses >= 1;
             if (wb.passes >= PASSES_TO_GRADUATE && needNonChoice) {
               state.wrongBook.splice(wIdx, 1);
               clearedWrongStars += 2;
@@ -1262,6 +1375,7 @@
     const meta = findKpMeta(kpId);
     r.postBank[kpId] = window.MATH5A.UNITS[meta.unitId].generatePostSet(kpId, 3);
     r.kpChecked[kpId] = false;
+    if (r.kpPassOutcome) delete r.kpPassOutcome[kpId];
     r.postBank[kpId].forEach(q => { delete r.postAnswers[q.id]; });
     saveState();
     renderStage3();
@@ -1280,27 +1394,66 @@
     r.kpChecked[kpId] = true;
     const allRight = set3.every(q => gradeQuestion(q, r.postAnswers[q.id]));
     let bonus = 0;
+    let outcome = 'failed';
+    let advancedCount = 0;
+    let remainingWrongs = 0;
     if (allRight) {
-      const st = state.kpStats[kpId] || { attempts: 0, correct: 0, status: 'weak', lastSeenDay: todayDay(), history: [], streak: { cause: null, count: 0 }, needsParent: false };
+      const nowDay = todayDay();
+      const st = state.kpStats[kpId] || { attempts: 0, correct: 0, status: 'weak', lastSeenDay: nowDay, history: [], streak: { cause: null, count: 0 }, needsParent: false };
       if (!st.history) st.history = [];
+      st.attempts += set3.length;
+      st.correct += set3.length;
+      st.lastSeenDay = nowDay;
       set3.forEach(q => st.history.push({ ok: true, unsure: false, type: q.type }));
       if (st.history.length > 10) st.history = st.history.slice(-10);
       st.streak = { cause: null, count: 0 };
       const prevStatus = st.status;
+      const hasNonChoiceInSet = set3.some(q => q.type !== 'choice');
+      const needNonChoiceCheck = kpHasNonChoiceTemplate(kpId);
+
+      // 按同一 Run 防重推进该考点在错题本中的 passes
+      for (let i = state.wrongBook.length - 1; i >= 0; i--) {
+        const wb = state.wrongBook[i];
+        if (wb.kp !== kpId) continue;
+        if (wb.lastPassRunId !== r.runId) {
+          wb.passes = (wb.passes || 0) + 1;
+          if (hasNonChoiceInSet) wb.nonChoicePasses = (wb.nonChoicePasses || 0) + 1;
+          wb.lastPassRunId = r.runId;
+          wb.lastReviewDay = nowDay;
+          wb.nextDueDay = nowDay + 1;
+          advancedCount++;
+        }
+        const nonChoiceOk = !needNonChoiceCheck || (wb.nonChoicePasses || 0) >= 1;
+        if (wb.passes >= PASSES_TO_GRADUATE && nonChoiceOk) {
+          state.wrongBook.splice(i, 1);
+        }
+      }
+      remainingWrongs = state.wrongBook.filter(w => w.kp === kpId).length;
       st.status = computeKpStatus(kpId, st);
       if (prevStatus !== 'ok' && st.status === 'ok') {
         bonus = 2;
         state.stars += bonus;
       }
       state.kpStats[kpId] = st;
+      r.kpPassed = r.kpPassed || {};
+      r.kpPassed[kpId] = true;
+      r.kpPassOutcome = r.kpPassOutcome || {};
+      outcome = st.status === 'ok' ? 'mastered' : 'consolidated';
+      r.kpPassOutcome[kpId] = outcome;
     }
     saveState();
     updateTopBarPills();
     if (state.phase === 'p1') renderUnitStrip();
     renderStage3();
-    if (bonus > 0) window.showToast(`🌟 连续做对 3 题通关！奖励 +${bonus} 颗攻克短板星！`);
-    else if (allRight) window.showToast('✅ 3 题全对，巩固成功！');
-    else window.showToast('有题没对哦，看看红框提示后点「换 3 道新题」再闯关！');
+    if (bonus > 0) window.showToast(`🌟 连续做对 3 题，点亮 ✅ 已掌握并奖励 +${bonus}⭐！`);
+    else if (outcome === 'mastered') window.showToast('✅ 3 题全对，继续保持已掌握状态！');
+    else if (outcome === 'consolidated') {
+      window.showToast(
+        advancedCount > 0
+          ? `🔧 当场巩固过关（3/3全对）！已记 1 次有效巩固，待隔天复查消错后点亮绿灯 +2⭐`
+          : `🔧 本次已当场巩固过关（待隔天复查消错后点亮绿灯 +2⭐）`
+      );
+    } else window.showToast('有题没对哦，看看红框提示后点「换 3 道新题」再闯关！');
   };
 
   function buildVideoPlayerHTML(kp) {
@@ -1308,15 +1461,123 @@
     if (!v) return '';
     const embedSrc = `https://player.bilibili.com/player.html?bvid=${v.bvid}${v.cid ? '&cid=' + v.cid : ''}&page=1&high_quality=1&danmaku=0&as_wide=1&autoplay=0`;
     const biliUrl = `https://www.bilibili.com/video/${v.bvid}`;
+    const allKps = (window.MATH5A.SPRINT && window.MATH5A.SPRINT.getAllKps) ? window.MATH5A.SPRINT.getAllKps() : [];
+    const sharedKps = allKps.filter(k => k.video && k.video.bvid === v.bvid);
+    const isShared = sharedKps.length > 1;
+    const sharedTag = isShared ? ' <span class="tag warn">📚 合集精讲参考</span>' : '';
+    const sharedNote = isShared
+      ? `<div class="video-shared-note">📚 本视频为合集精讲参考，涵盖相近考点：${sharedKps.map(k => k.name).join(' / ')}，建议对照上方核心公式专注收看当前考点内容。</div>`
+      : '';
     return `
       <div class="video-box">
         <div class="video-head">
-          <div><strong style="font-size:14px;">📺 ${v.title}</strong> <span class="tag blue">⏱️ ${v.duration}</span></div>
-          <a class="video-link-btn" href="${biliUrl}" target="_blank" rel="noopener">↗ B站原页</a>
+          <div><strong style="font-size:14px;">📺 ${v.title}</strong> <span class="tag blue">⏱️ ${v.duration}</span>${sharedTag}</div>
+          <a class="video-ext-link" href="${biliUrl}" target="_blank" rel="noopener" title="如内嵌播放器无法加载，可由家长打开 B 站原页">无法播放？原页 ↗</a>
         </div>
+        ${sharedNote}
         <iframe class="bili-frame" src="${embedSrc}" allowfullscreen="allowfullscreen" scrolling="no"></iframe>
       </div>
     `;
+  }
+
+  // ==================== STAGE 3 MICRO SCRATCHPAD ====================
+  let microPadState = { drawing: false, pen: 'black', undoStack: [], lastX: 0, lastY: 0 };
+  function getMicroPadEls() {
+    const canvas = document.getElementById('micro-pad');
+    if (!canvas) return null;
+    return { canvas, wrap: canvas.parentElement, pane: canvas.closest('.micro-pad-pane'), ctx: canvas.getContext('2d') };
+  }
+  function saveMicroPadSnapshot() {
+    const r = state.activeRun; const els = getMicroPadEls();
+    if (!r || !els || !r.activeKp) return;
+    r.microScratches = r.microScratches || {};
+    const tmp = document.createElement('canvas'); tmp.width = els.canvas.width; tmp.height = els.canvas.height;
+    const tctx = tmp.getContext('2d'); tctx.fillStyle = '#FFFFFF'; tctx.fillRect(0, 0, tmp.width, tmp.height); tctx.drawImage(els.canvas, 0, 0);
+    r.microScratches[r.activeKp] = tmp.toDataURL('image/png');
+    saveState();
+    const hint = document.getElementById('micro-pad-hint');
+    if (hint) hint.textContent = '已自动留存本考点演算稿 ✓';
+  }
+  window.setMicroPen = function (type) {
+    microPadState.pen = type;
+    ['black', 'red', 'eraser'].forEach(t => {
+      const btn = document.getElementById('micro-tool-' + t);
+      if (btn) btn.className = 'tool-pill ' + (t === 'red' ? 'red ' : t === 'eraser' ? 'eraser ' : '') + (type === t ? 'active' : '');
+    });
+  };
+  window.undoMicroPad = function () {
+    const r = state.activeRun; const els = getMicroPadEls();
+    if (!r || !els) return;
+    if (!microPadState.undoStack.length) { window.clearMicroPad(); return; }
+    els.ctx.putImageData(microPadState.undoStack.pop(), 0, 0);
+    saveMicroPadSnapshot();
+    if (!microPadState.undoStack.length && r.microScratches) { delete r.microScratches[r.activeKp]; saveState(); }
+  };
+  window.clearMicroPad = function () {
+    const r = state.activeRun; const els = getMicroPadEls();
+    if (!r || !els) return;
+    els.ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+    microPadState.undoStack = [];
+    if (r.microScratches) delete r.microScratches[r.activeKp];
+    saveState();
+    const hint = document.getElementById('micro-pad-hint');
+    if (hint) hint.textContent = '可随手列竖式、画图或分段演算';
+  };
+  function initMicroPad() {
+    const r = state.activeRun; const els = getMicroPadEls();
+    if (!r || !els) return;
+    const { canvas, wrap, pane, ctx } = els;
+    const rect = wrap.getBoundingClientRect();
+    const w = Math.max(260, Math.floor(rect.width)), h = Math.max(240, Math.floor(rect.height));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx.clearRect(0, 0, w, h);
+    microPadState.undoStack = [];
+    microPadState.drawing = false;
+    window.setMicroPen(microPadState.pen);
+    const saved = r.microScratches && r.microScratches[r.activeKp];
+    if (saved) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, w, h); img.src = saved; }
+    if (canvas.dataset.bound === '1') return;
+    canvas.dataset.bound = '1';
+    const pos = (e) => {
+      const cr = canvas.getBoundingClientRect();
+      return { x: (e.clientX - cr.left) * (canvas.width / cr.width), y: (e.clientY - cr.top) * (canvas.height / cr.height) };
+    };
+    ['contextmenu', 'selectstart', 'dragstart'].forEach(ev => {
+      canvas.addEventListener(ev, e => e.preventDefault());
+      if (wrap) wrap.addEventListener(ev, e => e.preventDefault());
+      if (pane) pane.addEventListener(ev, e => e.preventDefault());
+    });
+    ['touchstart', 'touchmove'].forEach(ev => {
+      canvas.addEventListener(ev, e => e.preventDefault(), { passive: false });
+      if (wrap) wrap.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault(); closeNumpad();
+      if (window.getSelection) { try { window.getSelection().removeAllRanges(); } catch (_) {} }
+      if (canvas.setPointerCapture) { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} }
+      microPadState.undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (microPadState.undoStack.length > 20) microPadState.undoStack.shift();
+      microPadState.drawing = true;
+      const p = pos(e); microPadState.lastX = p.x; microPadState.lastY = p.y;
+      ctx.beginPath(); ctx.arc(p.x, p.y, microPadState.pen === 'eraser' ? 9 : 1.5, 0, Math.PI * 2);
+      if (microPadState.pen === 'eraser') { ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fill(); ctx.restore(); }
+      else { ctx.fillStyle = microPadState.pen === 'red' ? '#DC2626' : '#0F172A'; ctx.fill(); }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!microPadState.drawing) return;
+      e.preventDefault();
+      const p = pos(e);
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (microPadState.pen === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 22; }
+      else { ctx.strokeStyle = microPadState.pen === 'red' ? '#DC2626' : '#0F172A'; ctx.lineWidth = microPadState.pen === 'red' ? 3 : 2.8; }
+      ctx.beginPath(); ctx.moveTo(microPadState.lastX, microPadState.lastY); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.restore();
+      microPadState.lastX = p.x; microPadState.lastY = p.y;
+    });
+    ['pointerup', 'pointercancel'].forEach(ev => canvas.addEventListener(ev, () => {
+      if (microPadState.drawing) { microPadState.drawing = false; saveMicroPadSnapshot(); }
+    }));
   }
 
   function getRunQuestionResults(r) {
@@ -1592,19 +1853,21 @@
   function renderStage3() {
     const r = state.activeRun; if (!r) return;
     const el = document.getElementById('stage-3');
-    const uniqKps = [...new Set(r.questions.map(q => q.kp))];
+    const uniqKps = r.mode === 'direct_micro'
+      ? [r.activeKp]
+      : [...new Set(r.questions.map(q => q.kp))];
     if (!uniqKps.includes(r.activeKp) && uniqKps[0]) r.activeKp = uniqKps[0];
     const kp = findKpMeta(r.activeKp);
-    const st = state.kpStats[kp.id];
-    const isOk = st && st.status === 'ok';
-    const isWeak = r.weakKps.includes(kp.id);
+    const kpVisual = getKpVisualMeta(kp.id);
+    const openWrongsForKp = state.wrongBook.filter(w => w.kp === kp.id);
+    const hasOpenWrongs = openWrongsForKp.length > 0;
+    const passOutcome = r.kpPassOutcome && r.kpPassOutcome[kp.id];
 
     const radarHtml = uniqKps.map(kid => {
-      const m = findKpMeta(kid), kst = state.kpStats[kid];
-      const w = r.weakKps.includes(kid), ok = kst && kst.status === 'ok';
-      const cls = ['kp-tab', ok ? 'fixed' : (w ? 'weak' : ''), kid === kp.id ? 'current' : ''].filter(Boolean).join(' ');
-      const badge = ok ? '<span class="tag ok">✅ 已掌握</span>' : (w ? '<span class="tag err">⚠️ 待修补</span>' : '<span class="tag blue">🔧 修复中</span>');
-      return `<button class="${cls}" onclick="switchMicroKp('${kid}')"><span>${m.name}</span>${badge}</button>`;
+      const m = findKpMeta(kid);
+      const vm = getKpVisualMeta(kid);
+      const cls = ['kp-tab', vm.tabCls, kid === kp.id ? 'current' : ''].filter(Boolean).join(' ');
+      return `<button class="${cls}" onclick="switchMicroKp('${kid}')"><span>${m.name}</span><span class="tag ${vm.tagCls}">${vm.tabLabel}</span></button>`;
     }).join('');
 
     const paperReviewHtml = renderPaperReviewHTML(r);
@@ -1639,28 +1902,57 @@
       </div>`;
     }).join('');
 
-    el.innerHTML = `
-      <div class="score-banner">
-        <div>
-          <div style="font-size:13px;color:#94A3B8;">${r.title} · 诊断报告</div>
-          <div class="score-big">${r.score} <span style="font-size:17px;color:#E2E8F0;">/100 分</span></div>
-          ${r.earnedStars > 0 ? `<div class="star-earn-chip">🎉 本次赢得 +${r.earnedStars} 颗星星！</div>` : '<div class="star-earn-chip" style="background:rgba(255,255,255,0.12);color:#E2E8F0;border-color:rgba(255,255,255,0.2);">🎯 消灭错题本 & 攻克短板可赢 +2⭐！</div>'}
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="refresh-btn" style="padding:10px 14px;font-size:13.5px;" onclick="refreshCurrentPractice()">🔄 换一组新题再练</button>
-          <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="${state.phase === 'p2' ? 'backToHub()' : 'jumpStage(1)'}">⬅ 返回</button>
-        </div>
-      </div>
+    const quizGoalTitle = hasOpenWrongs
+      ? '⚡ 当场巩固过关：连对 3 道变式题记 1 次有效巩固（待隔天复查彻底消错后点亮绿灯 +2⭐）'
+      : '⚡ 通关冲刺：连续做对这 3 道变式题，立即点亮 ✅ 已掌握（+2⭐）！';
 
+    let passCalloutHtml = '';
+    if (passOutcome === 'mastered') {
+      passCalloutHtml = `<div class="micro-pass-callout ok">🏆 恭喜彻底掌握【${kp.name}】！本考点已点亮 ✅ 已掌握 绿灯。</div>`;
+    } else if (passOutcome === 'consolidated' || kpVisual.pendingReview) {
+      passCalloutHtml = `<div class="micro-pass-callout warn">🔧 当场巩固已过关！已记录 1 次有效巩固（错题本还有 ${openWrongsForKp.length} 题待隔天复查），隔天再复练做对即可彻底消错并点亮 ✅ 已掌握 +2⭐！</div>`;
+    }
+
+    const bannerHtml = r.mode === 'direct_micro'
+      ? `
+        <div class="score-banner">
+          <div>
+            <div style="font-size:13px;color:#94A3B8;">🎯 今日推荐任务 · 考点微课专项巩固</div>
+            <div style="font-size:24px;font-weight:900;color:#FACC15;margin-top:4px;">${kp.unitNum} · ${kp.name}</div>
+            <div style="font-size:13px;color:#CBD5E1;margin-top:4px;">先看公式与精讲，再用右侧演草纸完成 3 道变式题！</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="${state.phase === 'p2' ? 'backToHub()' : 'jumpStage(1)'}">⬅ 返回</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="score-banner">
+          <div>
+            <div style="font-size:13px;color:#94A3B8;">${r.title} · 诊断报告</div>
+            <div class="score-big">${r.score} <span style="font-size:17px;color:#E2E8F0;">/100 分</span></div>
+            ${r.earnedStars > 0 ? `<div class="star-earn-chip">🎉 本次赢得 +${r.earnedStars} 颗星星！</div>` : '<div class="star-earn-chip" style="background:rgba(255,255,255,0.12);color:#E2E8F0;border-color:rgba(255,255,255,0.2);">🎯 消灭错题本 & 攻克短板可赢 +2⭐！</div>'}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="refresh-btn" style="padding:10px 14px;font-size:13.5px;" onclick="refreshCurrentPractice()">🔄 换一组新题再练</button>
+            <button class="secondary-btn" style="background:#334155;color:#fff;" onclick="${state.phase === 'p2' ? 'backToHub()' : 'jumpStage(1)'}">⬅ 返回</button>
+          </div>
+        </div>
+      `;
+
+    el.innerHTML = `
+      ${bannerHtml}
       ${paperReviewHtml}
 
-      <div style="font-size:13.5px;font-weight:800;color:#475569;margin-bottom:8px;">📡 点击考点看精讲 + 连对 3 题通关（+2⭐）：</div>
-      <div class="kp-radar">${radarHtml}</div>
+      ${r.mode === 'direct_micro' ? '' : `
+        <div style="font-size:13.5px;font-weight:800;color:#475569;margin-bottom:8px;">📡 点击考点看精讲 + 3 题巩固过关（无未清错题或隔天消错后点亮绿灯 +2⭐）：</div>
+        <div class="kp-radar">${radarHtml}</div>
+      `}
 
       <div class="micro-shell" id="micro-shell-anchor">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <h2 style="margin:0;font-size:18px;">🎬 考点微闭环：${kp.unitNum} · ${kp.name}</h2>
-          ${isOk ? '<span class="tag ok">🏆 已掌握</span>' : (isWeak ? '<span class="tag err">⚠️ 薄弱缺口</span>' : '<span class="tag blue">🔧 巩固</span>')}
+          <span class="tag ${kpVisual.tagCls}" id="micro-kp-status-badge">${kpVisual.headLabel}</span>
         </div>
         <div class="formula-box">📌 ${kp.formula}</div>
         ${buildVideoPlayerHTML(kp)}
@@ -1668,16 +1960,36 @@
 
         <div class="micro-quiz-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <strong style="font-size:15.5px;">⚡ 严控通关：连续做对这 3 道变式题才变绿！</strong>
+            <strong style="font-size:15px;">${quizGoalTitle}</strong>
             <button class="refresh-btn" onclick="refreshSingleKpPair('${kp.id}')">🔄 换 3 道新题</button>
           </div>
-          ${mqHtml}
-          <div style="display:flex;justify-content:flex-end;margin-top:10px;">
-            <button class="green-btn" onclick="checkSingleKpPass('${kp.id}')">✅ 检验 3 题是否全对通关</button>
+          ${passCalloutHtml}
+          <div class="micro-quiz-workspace">
+            <div class="micro-quiz-col">
+              ${mqHtml}
+              <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+                <button class="green-btn" id="micro-check-btn" onclick="checkSingleKpPass('${kp.id}')">✅ 检验 3 题是否全对</button>
+              </div>
+            </div>
+            <div class="micro-pad-pane">
+              <div class="pad-head">
+                <div style="font-size:13px;font-weight:800;">✏️ 闯关演草纸</div>
+                <div class="pad-tools">
+                  <button class="tool-pill active" id="micro-tool-black" onclick="setMicroPen('black')">🖋️ 黑笔</button>
+                  <button class="tool-pill" id="micro-tool-red" onclick="setMicroPen('red')">🔴 红笔</button>
+                  <button class="tool-pill" id="micro-tool-eraser" onclick="setMicroPen('eraser')">🧽 橡皮</button>
+                  <button class="tool-pill" onclick="undoMicroPad()">↩</button>
+                  <button class="tool-pill" onclick="clearMicroPad()">🗑️</button>
+                </div>
+              </div>
+              <div class="canvas-wrap micro-canvas-wrap"><canvas id="micro-pad" class="scratch-canvas"></canvas></div>
+              <div style="margin-top:6px;"><span class="pad-hint" id="micro-pad-hint">可随手列竖式、画图或分段演算</span></div>
+            </div>
           </div>
         </div>
       </div>
     `;
+    requestAnimationFrame(initMicroPad);
   }
 
   window.fillDemoErrors = function () {
