@@ -12,13 +12,14 @@ window.r2 = function r2(n) {
 window._lastTemplateSig = {};
 window.genNoRepeat = function genNoRepeat(tid, builder) {
   const prev = window._lastTemplateSig[tid];
+  const makeSig = (q) => q.type === 'choice' ? q.stem : `${q.stem}|${q.answer}`;
   let res = builder();
-  for (let i = 0; i < 6; i++) {
-    const sig = `${res.stem}|${res.answer}`;
+  for (let i = 0; i < 12; i++) {
+    const sig = makeSig(res);
     if (sig !== prev) { window._lastTemplateSig[tid] = sig; return res; }
     res = builder();
   }
-  window._lastTemplateSig[tid] = `${res.stem}|${res.answer}`;
+  window._lastTemplateSig[tid] = makeSig(res);
   return res;
 };
 

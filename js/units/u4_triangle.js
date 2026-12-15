@@ -57,9 +57,9 @@
         const r1 = window.randInt(22, 68);
         return {
           templateId: 'u4_find_angle', kp: 'U4-02', section: '直角三角形求角', type: 'number', unit: '°', scratch: false,
-          stem: `在一个直角三角形中，一个锐角是 ${r1}°，另一个锐角是（ ）°。`,
-          svgSpec: { kind: 'triAngles', a1: 90, a2: r1, ask: '?' }, answer: 90 - r1,
-          diag: `直角三角形两个锐角之和是 90°，90° - ${r1}° = ${90 - r1}°。`
+          stem: `如图，在一个直角三角形中，一个锐角是 ${r1}°，另一个锐角是（ ）°。`,
+          svgSpec: { kind: 'rtTriAngles', a1: r1, ask: '?' }, answer: 90 - r1,
+          diag: `直角三角形含有一个 90° 直角，两个锐角之和是 90°，所以另一个锐角 = 90° - ${r1}° = ${90 - r1}°。`
         };
       }
       return {
@@ -179,11 +179,17 @@
     }
   };
 
+  function perKpCount() { return 3; }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const perKp = 3;
+      const perKp = perKpCount(kp, tier);
       for (let i = 0; i < perKp; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -216,6 +222,6 @@
     id: 'U4', num: '第四单元', title: '三角形的边与角', shortTitle: '4 三角形边角',
     desc: '三边关系、内角和180°、等腰/直角求角与多边形内角和（3考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();

@@ -71,6 +71,20 @@
         diag: `先按整数相乘，再数清共有几位小数点上小数点，得 ${ans}。`
       };
     },
+    u5_mental_scale: () => {
+      const pairs = [
+        [24, 15, '2.4', '0.15'], [32, 25, '0.32', '2.5'],
+        [18, 12, '1.8', '0.12'], [45, 16, '0.45', '1.6'], [26, 14, '0.26', '0.14']
+      ];
+      const [i1, i2, d1, d2] = window.pickOne(pairs);
+      const intProd = i1 * i2;
+      const ans = window.DEC.str(window.DEC.mul(d1, d2));
+      return {
+        templateId: 'u5_mental_scale', kp: 'U5-01', section: '积的小数点定位', type: 'number', unit: '', scratch: false,
+        stem: `已知 ${i1} × ${i2} = ${intProd}，直接写出：${d1} × ${d2} = （ ）。`, svgSpec: null, answer: ans,
+        diag: `先照抄整数积 ${intProd}，再数清两个因数的小数位数之和，从右向左点小数点（末尾 0 化简）得 ${ans}。`
+      };
+    },
     u5_mul_int: () => {
       const a = window.r2(window.randInt(13, 68) / 10);
       const b = window.randInt(3, 9);
@@ -79,6 +93,16 @@
         templateId: 'u5_mul_int', kp: 'U5-02', section: '小数乘整数', type: 'number', unit: '', scratch: true,
         stem: `列竖式计算：${a} × ${b} = （ ）。`, svgSpec: null, answer: ans,
         diag: `按整数算出 ${window.DEC.str(window.DEC.mul(a, 10))} × ${b}，再从右往左数出 1 位小数点点，得 ${ans}。`
+      };
+    },
+    u5_mul_int_app: () => {
+      const unitP = window.r2(window.randInt(25, 85) / 10);
+      const cnt = window.randInt(4, 12);
+      const ans = window.DEC.str(window.DEC.mul(unitP, cnt));
+      return {
+        templateId: 'u5_mul_int_app', kp: 'U5-02', section: '小数乘整数应用', type: 'number', unit: '元', scratch: true,
+        stem: `每支钢笔 ${unitP} 元，买 ${cnt} 支一共需要（ ）元。`, svgSpec: null, answer: ans,
+        diag: `总价 = 单价 × 数量 = ${unitP} × ${cnt} = ${ans} 元。`
       };
     },
     u5_mul_pad: (tier) => {
@@ -92,6 +116,16 @@
         diag: `先按整数算完，再从右往左数出两个因数共有的小数位数点小数点，得 ${ans}。`
       };
     },
+    u5_mul_dec_area: () => {
+      const len = window.r2(window.randInt(14, 48) / 10);
+      const wid = window.r2(window.randInt(6, 25) / 10);
+      const ans = window.DEC.str(window.DEC.mul(len, wid));
+      return {
+        templateId: 'u5_mul_dec_area', kp: 'U5-03', section: '小数乘小数应用', type: 'number', unit: 'm²', scratch: true,
+        stem: `一块长方形宣传栏长 ${len} m、宽 ${wid} m，它的面积是（ ）m²。`, svgSpec: null, answer: ans,
+        diag: `长方形面积 = 长 × 宽 = ${len} × ${wid} = ${ans} m²（两位小数注意对齐小数点位置）。`
+      };
+    },
     u5_approx: () => {
       const a = window.r2(window.randInt(12, 45) / 10), b = window.r2(window.randInt(13, 38) / 100);
       const exact = window.DEC.mul(a, b);
@@ -101,6 +135,18 @@
         places: 2,
         stem: `计算 ${a} × ${b}，得数保留两位小数约是（ ）。`, svgSpec: null, answer: ans,
         diag: `精确积是 ${window.DEC.str(exact)}，看千分位四舍五入保留两位小数约是 ${ans}（末尾有 0 也要保留）。`
+      };
+    },
+    u5_approx_money: () => {
+      const kg = window.r2(window.randInt(13, 38) / 10);
+      const price = window.r2(window.randInt(45, 95) / 10);
+      const exact = window.DEC.mul(kg, price);
+      const ans = window.DEC.fixed(window.DEC.roundTo(exact, 1), 1);
+      return {
+        templateId: 'u5_approx_money', kp: 'U5-04', section: '购物金额近似数', type: 'number', unit: '元', scratch: true,
+        places: 1,
+        stem: `妈妈买了 ${kg} kg 苹果，每千克 ${price} 元，应付约（ ）元（结果保留一位小数）。`, svgSpec: null, answer: ans,
+        diag: `先算精确金额 ${kg} × ${price} = ${window.DEC.str(exact)} 元，再看百分位四舍五入保留一位小数约 ${ans} 元。`
       };
     },
     u5_cmp_mul: () => {
@@ -117,17 +163,63 @@
       };
     },
     u5_est_mul: () => {
+      const budget = window.pickOne([50, 60, 80, 100]);
       const qty = window.randInt(4, 7);
-      const price = window.r2(window.randInt(7, 11) + window.randInt(1, 8) / 10);
-      const budget = 50;
+      const wantEnough = window.randInt(0, 1) === 1;
+      let price, estDesc;
+      if (wantEnough) {
+        // 往大估：priceUp * qty <= budget，确保往大估也能判定「够」
+        const maxUp = Math.floor(budget / qty);
+        const priceUp = window.randInt(Math.max(3, maxUp - 2), maxUp);
+        price = window.r2((priceUp - 1) + window.randInt(5, 9) / 10);
+        estDesc = `往大估：把 ${price} 元看成 ${priceUp} 元，${qty} × ${priceUp} = ${qty * priceUp} 元 ≤ ${budget} 元，往大估都够，所以一定够！`;
+      } else {
+        // 往小估：priceDown * qty > budget，确保往小估也能判定「不够」
+        const minDown = Math.floor(budget / qty) + 1;
+        const priceDown = window.randInt(minDown, minDown + 2);
+        price = window.r2(priceDown + window.randInt(1, 5) / 10);
+        estDesc = `往小估：把 ${price} 元看成 ${priceDown} 元，${qty} × ${priceDown} = ${qty * priceDown} 元 ＞ ${budget} 元，往小估都不够，所以一定不够！`;
+      }
       const total = window.DEC.mul(qty, price);
       const enough = window.DEC.cmp(total, budget) <= 0;
-      const ch = window.makeTextChoices(enough ? '够' : '不够', [enough ? '不够' : '够', '刚好多 10 元', '无法确定']);
+      const ch = window.makeTextChoices(enough ? '够' : '不够', [enough ? '不够' : '够', '刚好花完', '无法确定']);
       return {
         templateId: 'u5_est_mul', kp: 'U5-06', section: '乘法估算购物', type: 'choice',
         stem: `每本绘本 ${price} 元，买 ${qty} 本，带 ${budget} 元钱（ ）。`,
         svgSpec: null, options: ch.options, answer: ch.answer,
-        diag: `实际总价 ${qty} × ${price} = ${window.DEC.str(total)} 元，带 ${budget} 元${enough ? '够' : '不够'}。`
+        diag: `${estDesc}（精确核对：${qty} × ${price} = ${window.DEC.str(total)} 元）`
+      };
+    },
+    u5_est_mul_combo: () => {
+      const budget = 100;
+      const q1 = window.randInt(2, 4), q2 = window.randInt(2, 4);
+      const wantEnough = window.randInt(0, 1) === 1;
+      let p1, p2, estDesc;
+      if (wantEnough) {
+        const u1 = window.randInt(12, 16);
+        const maxU2 = Math.floor((budget - q1 * u1) / q2);
+        const u2 = Math.max(4, maxU2 - window.randInt(0, 1));
+        p1 = window.r2((u1 - 1) + window.randInt(5, 9) / 10);
+        p2 = window.r2((u2 - 1) + window.randInt(5, 9) / 10);
+        const estSum = q1 * u1 + q2 * u2;
+        estDesc = `往大估：${q1}×${u1} + ${q2}×${u2} = ${estSum} 元 ≤ ${budget} 元，往大估都够，所以一定够！`;
+      } else {
+        const d1 = window.randInt(14, 18);
+        const minD2 = Math.floor((budget - q1 * d1) / q2) + 1;
+        const d2 = minD2 + window.randInt(0, 2);
+        p1 = window.r2(d1 + window.randInt(1, 5) / 10);
+        p2 = window.r2(d2 + window.randInt(1, 5) / 10);
+        const estSum = q1 * d1 + q2 * d2;
+        estDesc = `往小估：${q1}×${d1} + ${q2}×${d2} = ${estSum} 元 ＞ ${budget} 元，往小估都不够，所以一定不够！`;
+      }
+      const total = window.DEC.add(window.DEC.mul(q1, p1), window.DEC.mul(q2, p2));
+      const enough = window.DEC.cmp(total, budget) <= 0;
+      const ch = window.makeTextChoices(enough ? '够' : '不够', [enough ? '不够' : '够', '刚好花完', '无法确定']);
+      return {
+        templateId: 'u5_est_mul_combo', kp: 'U5-06', section: '乘法组合估算', type: 'choice',
+        stem: `带 ${budget} 元买 ${q1} 盒单价 ${p1} 元的饼干和 ${q2} 袋单价 ${p2} 元的坚果，带的钱（ ）。`,
+        svgSpec: null, options: ch.options, answer: ch.answer,
+        diag: `${estDesc}（精确核对：${q1}×${p1} + ${q2}×${p2} = ${window.DEC.str(total)} 元）`
       };
     },
     u5_law_mul: (tier) => {
@@ -149,6 +241,19 @@
         diag: `提取公因数 ${k}：${k}×(${d1}+${d2}) = ${k}×10 = ${ans}。`
       };
     },
+    u5_law_split: () => {
+      const k = window.r2(window.randInt(12, 68) / 10);
+      const isSub = window.randInt(0, 1) === 1;
+      const ans = window.DEC.str(window.DEC.mul(k, 100));
+      const stem = isSub
+        ? `简便计算：${k} × 101 - ${k} = （ ）。`
+        : `简便计算：${k} × 99 + ${k} = （ ）。`;
+      return {
+        templateId: 'u5_law_split', kp: 'U5-07', section: '添1分配律简算', type: 'number', unit: '', scratch: true,
+        stem, svgSpec: null, answer: ans,
+        diag: `把单独的 ${k} 看成 ${k}×1，利用分配律得 ${k}×(${isSub ? '101 - 1' : '99 + 1'}) = ${k}×100 = ${ans}！`
+      };
+    },
     u5_meter_bill: () => {
       const prev = window.randInt(350, 580);
       const used = window.randInt(18, 45);
@@ -163,6 +268,20 @@
         svgSpec: null,
         steps: [{ key: 's1', label: '① 本月实际用量 =', unit, expected: used }, { key: 'final', label: '② 本月应缴金额 =', unit: '元', expected: fee }],
         answer: fee, diag: `先算实际用量 ${curr} - ${prev} = ${used} ${unit}，再乘单价 ${price} = ${fee} 元！`
+      };
+    },
+    u5_meter_inv: () => {
+      const prev = window.randInt(210, 460);
+      const used = window.randInt(15, 40);
+      const curr = prev + used;
+      const price = window.pickOne(['2.5', '3.5', '0.5']);
+      const fee = window.DEC.str(window.DEC.mul(used, price));
+      return {
+        templateId: 'u5_meter_inv', kp: 'U5-08', section: '读数表反推本月读数', type: 'steps', scratch: true,
+        stem: `小明家上月水表读数是 ${prev} m³，水价每立方米 ${price} 元，本月共缴水费 ${fee} 元。分步求本月水表读数：`,
+        svgSpec: null,
+        steps: [{ key: 's1', label: '① 本月实际用水 =', unit: 'm³', expected: used }, { key: 'final', label: '② 本月水表读数 =', unit: 'm³', expected: curr }],
+        answer: curr, diag: `先算用水量 ${fee} ÷ ${price} = ${used} m³，再加上上月读数 ${prev} + ${used} = ${curr} m³！`
       };
     },
     u5_taxi_ceil: () => {
@@ -195,14 +314,14 @@
   };
 
   const KP_TMPLS = {
-    'U5-01': ['u5_mental_mul'],
-    'U5-02': ['u5_mul_int'],
-    'U5-03': ['u5_mul_pad'],
-    'U5-04': ['u5_approx'],
+    'U5-01': ['u5_mental_mul', 'u5_mental_scale'],
+    'U5-02': ['u5_mul_int', 'u5_mul_int_app'],
+    'U5-03': ['u5_mul_pad', 'u5_mul_dec_area'],
+    'U5-04': ['u5_approx', 'u5_approx_money'],
     'U5-05': ['u5_cmp_mul'],
-    'U5-06': ['u5_est_mul'],
-    'U5-07': ['u5_law_mul'],
-    'U5-08': ['u5_meter_bill'],
+    'U5-06': ['u5_est_mul', 'u5_est_mul_combo'],
+    'U5-07': ['u5_law_mul', 'u5_law_split'],
+    'U5-08': ['u5_meter_bill', 'u5_meter_inv'],
     'U5-09': ['u5_taxi_ceil', 'u5_tiered_elec']
   };
 
@@ -260,11 +379,19 @@
     if (n === 3) document.getElementById('u5-w3').textContent = on ? '7 km（不是6 km！）' : '? km';
   };
 
+  function perKpCount(kp, tier) {
+    return tier === 'basic' ? 1 : (kp.weight === 'high' ? 2 : 1);
+  }
+
+  function getPaperCount(tier = 'standard') {
+    return KPS.reduce((sum, kp) => sum + perKpCount(kp, tier), 0);
+  }
+
   function generatePaper(tier = 'standard') {
     const qs = [];
     KPS.forEach(kp => {
       const list = KP_TMPLS[kp.id];
-      const cnt = tier === 'basic' ? 1 : (kp.weight === 'high' ? 2 : 1);
+      const cnt = perKpCount(kp, tier);
       for (let i = 0; i < cnt; i++) {
         const tid = list[i % list.length];
         const q = window.genNoRepeat(tid, () => TEMPLATES[tid](tier));
@@ -297,6 +424,6 @@
     id: 'U5', num: '第五单元', title: '小数乘法', shortTitle: '5 小数乘法',
     desc: '口算、小数乘整数/小数、积的近似数、简算、缴费与分段计费（9考点）',
     kps: KPS, templates: TEMPLATES, kpTemplates: KP_TMPLS,
-    renderWarmup, generatePaper, generateByTemplate, generatePostSet
+    renderWarmup, getPaperCount, generatePaper, generateByTemplate, generatePostSet
   });
 })();
