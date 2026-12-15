@@ -1,0 +1,21 @@
+{
+  "name": "math-5a",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "HOMEWORK_KV",
+      "id": "19996027f4014bb38bac15969e1ecf49"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "math.caerihupeng2026.bond",
+      "custom_domain": true
+    }
+  ]
+}

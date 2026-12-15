@@ -5,6 +5,7 @@
   const DS_CFG_KEY = 'math_u6_deepseek_cfg_v1';
 
   let state = {
+    updatedAt: 0,
     phase: 'p1',          // 'p1' 逐单元摸底 | 'p2' 期末冲刺中心
     unitId: 'U1',
     tier: 'standard',     // 'basic' | 'standard' | 'hard'
@@ -20,21 +21,83 @@
     pendingAi: null       // { qid, work, finalNumber, reason } 等待孩子确认后再填入
   };
 
+  let cloudSyncEnabled = false;
+  let cloudPushTimer = null;
+
   function todayDay() { return Math.floor(Date.now() / 86400000); }
+
+  function normalizeState(raw) {
+    const merged = { ...state, ...(raw || {}) };
+    if (!UNIT_ORDER.includes(merged.unitId)) merged.unitId = 'U1';
+    if (!merged.kpStats) merged.kpStats = {};
+    if (!merged.wrongBook) merged.wrongBook = [];
+    if (!merged.history) merged.history = [];
+    if (!merged.awardedPapers) merged.awardedPapers = [];
+    if (!merged.repeatUnitStars) merged.repeatUnitStars = {};
+    if (!merged.updatedAt) merged.updatedAt = 0;
+    return merged;
+  }
 
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
-    state = { ...state, ...saved };
-    if (!UNIT_ORDER.includes(state.unitId)) state.unitId = 'U1';
-    if (!state.kpStats) state.kpStats = {};
-    if (!state.wrongBook) state.wrongBook = [];
-    if (!state.history) state.history = [];
-    if (!state.awardedPapers) state.awardedPapers = [];
-    if (!state.repeatUnitStars) state.repeatUnitStars = {};
+    state = normalizeState(saved);
   } catch (_) {}
 
-  function saveState() {
+  function pushCloudStateSoon() {
+    if (!cloudSyncEnabled) return;
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(() => {
+      fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state })
+      }).catch(() => {});
+    }, 350);
+  }
+
+  function saveState(skipCloud = false) {
+    if (!skipCloud) state.updatedAt = Date.now();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {}
+    if (!skipCloud) pushCloudStateSoon();
+  }
+
+  function hasMeaningfulProgress(s) {
+    return Boolean(
+      (s.stars || 0) > 0 ||
+      (s.wrongBook && s.wrongBook.length > 0) ||
+      (s.history && s.history.length > 0) ||
+      (s.kpStats && Object.keys(s.kpStats).length > 0)
+    );
+  }
+
+  async function pullCloudState(isInit = false) {
+    if (!location.protocol.startsWith('http')) return;
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      cloudSyncEnabled = true;
+
+      const cloudState = data.state;
+      if (cloudState && (cloudState.updatedAt || 0) > (state.updatedAt || 0)) {
+        // 如果孩子正在答题中，不在后台轮询时打断，等首次进入或提交后同步
+        if (!isInit && state.activeRun && !state.activeRun.submitted) return;
+        state = normalizeState(cloudState);
+        saveState(true);
+        updateTopBarPills();
+        renderPhaseView();
+        if (isInit) showToast('☁️ 已从云端同步最新错题与进度');
+      } else if (isInit && !cloudState && hasMeaningfulProgress(state)) {
+        state.updatedAt = state.updatedAt || Date.now();
+        saveState(true);
+        await fetch('/api/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state })
+        });
+      }
+    } catch (_) {}
   }
 
   window.__getAppState = () => ({ state });
@@ -2011,6 +2074,11 @@
   // === INIT ===
   updateTopBarPills();
   renderPhaseView();
+  pullCloudState(true);
+  setInterval(() => pullCloudState(false), 10000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pullCloudState(false);
+  });
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
