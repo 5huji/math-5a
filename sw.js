@@ -1,4 +1,4 @@
-const CACHE_NAME = 'math-5a-xishi-v26';
+const CACHE_NAME = 'math-5a-xishi-v27';
 const ASSETS = [
   './',
   './index.html',

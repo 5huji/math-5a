@@ -661,9 +661,9 @@
 
       <div class="sprint-grid">
         <button class="sprint-card" onclick="startSprintRun('checkup')">
-          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag blue">第 1 轮摸底</span><span class="tag">${allKps.length}题 · 45分内</span></div>
-          <h3>🩺 全册 ${allKps.length} 考点拉通摸底</h3>
-          <p>一次拉通第1～7单元全部 ${allKps.length} 个细粒度考点，45分钟内摸清全册短板热力图。</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag blue">第 1 轮摸底</span><span class="tag">40题 · 45分内</span></div>
+          <h3>🩺 第1～6单元 40 题拉通摸底</h3>
+          <p>一次拉通第1～6单元全部 ${allKps.length} 个考点并重点补强至 40 题（暂不含未学第七单元），45分钟内摸清短板热力图。</p>
         </button>
 
         <button class="sprint-card" onclick="startSprintRun('wrong_drill')">
@@ -681,7 +681,7 @@
         <button class="sprint-card" onclick="startSprintRun('mock')">
           <div style="display:flex;justify-content:space-between;align-items:center;"><span class="tag warn">第 4 步</span><span class="tag">30题 · 45分</span></div>
           <h3>⏱️ 45分钟期末全真模拟考</h3>
-          <p>覆盖 7 单元核心并自动代入当前短板，含交卷前「检查一遍」提醒，错题回流错题本。</p>
+          <p>覆盖第 1～6 单元核心并自动代入当前短板，含交卷前「检查一遍」提醒，错题回流错题本。</p>
         </button>
       </div>
     `;

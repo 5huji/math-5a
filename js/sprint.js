@@ -1,6 +1,7 @@
-// 阶段二：期末冲刺中心（全册45考点拉通摸底 / 第二轮短板加权与清错题本 / 跨单元综合压轴 / 45分钟限时模拟考）
+// 阶段二：期末冲刺中心（第1～6单元36考点40题拉通摸底 / 第二轮短板加权与清错题本 / 跨单元综合压轴 / 45分钟限时模拟考）
 (function () {
-  const UNIT_IDS = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7'];
+  // 当前尚未学习第七单元，冲刺/拉通暂只覆盖 U1-U6（后续学完可加回 'U7'）
+  const UNIT_IDS = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6'];
 
   function getAllKps() {
     const out = [];
@@ -77,9 +78,10 @@
     }
   ];
 
-  // 第一轮全册摸底：拉通 U1-U7 全部 45 个考点，限时 45 分钟以内
+  // 第一轮全册摸底：拉通 U1-U6 全部 36 个考点并按权重/短板补齐至 40 题，限时 45 分钟以内
   function generateCheckupPaper(kpStats) {
     const kps = getAllKps();
+    const targetCount = 40;
     const qs = kps.map((k, idx) => {
       const u = window.MATH5A.UNITS[k.unitId];
       const list = u.kpTemplates[k.id];
@@ -91,7 +93,33 @@
       q.section = `${u.num} · ${q.section}`;
       return q;
     });
-    return { mode: 'checkup', title: `🩺 全册 ${kps.length} 考点拉通摸底（45分钟）`, questions: qs, timedSec: 2700 };
+
+    if (qs.length < targetCount && kps.length > 0) {
+      const wScore = { high: 3, mid: 2, low: 1 };
+      const ranked = [...kps].sort((a, b) => {
+        const sa = kpStats && kpStats[a.id];
+        const sb = kpStats && kpStats[b.id];
+        const stScore = (st) => (!st || st.status === 'weak' ? 30 : st.status === 'fixing' ? 20 : st.status === 'untested' ? 10 : 0);
+        return (stScore(sb) + (wScore[b.weight] || 1)) - (stScore(sa) + (wScore[a.weight] || 1));
+      });
+      let extraIdx = 0;
+      while (qs.length < targetCount) {
+        const k = ranked[extraIdx % ranked.length];
+        const u = window.MATH5A.UNITS[k.unitId];
+        const list = u.kpTemplates[k.id];
+        const origIdx = kps.findIndex(x => x.id === k.id);
+        const tid = list[(origIdx + 1 + Math.floor(extraIdx / ranked.length)) % list.length];
+        const st = kpStats && kpStats[k.id];
+        const tier = (st && st.status === 'ok') ? 'hard' : 'standard';
+        const q = u.generateByTemplate(tid, tier);
+        q.id = 'Q' + (qs.length + 1);
+        q.section = `${u.num} · ${q.section}`;
+        qs.push(q);
+        extraIdx++;
+      }
+    }
+
+    return { mode: 'checkup', title: `🩺 第1～6单元 ${qs.length} 题拉通摸底（45分钟）`, questions: qs, timedSec: 2700 };
   }
 
   // 第二轮短板加权聚焦 + 清错题本（自动跳过已转交家长解锁中的考点，上限 24 题 / 35 分钟）
@@ -161,16 +189,15 @@
     return { mode: 'cross', title: '🧩 跨单元综合压轴专练', questions: qs, timedSec: 0 };
   }
 
-  // 45分钟限时期末全真模拟考（30题，覆盖7单元核心+短板加权）
+  // 45分钟限时期末全真模拟考（30题，覆盖第1～6单元核心+短板加权）
   function generateMockExam(kpStats) {
     const basePlan = [
-      { uid: 'U1', kp: 'U1-01' }, { uid: 'U1', kp: 'U1-03' }, { uid: 'U1', kp: 'U1-05' }, { uid: 'U1', kp: 'U1-06' }, { uid: 'U1', kp: 'U1-07' },
+      { uid: 'U1', kp: 'U1-01' }, { uid: 'U1', kp: 'U1-03' }, { uid: 'U1', kp: 'U1-04' }, { uid: 'U1', kp: 'U1-05' }, { uid: 'U1', kp: 'U1-06' }, { uid: 'U1', kp: 'U1-07' },
       { uid: 'U2', kp: 'U2-01' }, { uid: 'U2', kp: 'U2-02' }, { uid: 'U2', kp: 'U2-03' }, { uid: 'U2', kp: 'U2-04' },
-      { uid: 'U3', kp: 'U3-01' }, { uid: 'U3', kp: 'U3-02' }, { uid: 'U3', kp: 'U3-04' }, { uid: 'U3', kp: 'U3-05' },
+      { uid: 'U3', kp: 'U3-01' }, { uid: 'U3', kp: 'U3-02' }, { uid: 'U3', kp: 'U3-03' }, { uid: 'U3', kp: 'U3-04' }, { uid: 'U3', kp: 'U3-05' },
       { uid: 'U4', kp: 'U4-01' }, { uid: 'U4', kp: 'U4-02' }, { uid: 'U4', kp: 'U4-03' },
-      { uid: 'U5', kp: 'U5-03' }, { uid: 'U5', kp: 'U5-04' }, { uid: 'U5', kp: 'U5-07' }, { uid: 'U5', kp: 'U5-08' }, { uid: 'U5', kp: 'U5-09' },
-      { uid: 'U6', kp: 'U6-01' }, { uid: 'U6', kp: 'U6-02' }, { uid: 'U6', kp: 'U6-03' }, { uid: 'U6', kp: 'U6-06' },
-      { uid: 'U7', kp: 'U7-01' }, { uid: 'U7', kp: 'U7-03' }, { uid: 'U7', kp: 'U7-05' }, { uid: 'U7', kp: 'U7-06' }, { uid: 'U7', kp: 'U7-09' }
+      { uid: 'U5', kp: 'U5-02' }, { uid: 'U5', kp: 'U5-03' }, { uid: 'U5', kp: 'U5-04' }, { uid: 'U5', kp: 'U5-05' }, { uid: 'U5', kp: 'U5-07' }, { uid: 'U5', kp: 'U5-08' }, { uid: 'U5', kp: 'U5-09' },
+      { uid: 'U6', kp: 'U6-01' }, { uid: 'U6', kp: 'U6-02' }, { uid: 'U6', kp: 'U6-03' }, { uid: 'U6', kp: 'U6-04' }, { uid: 'U6', kp: 'U6-06' }
     ];
     // 若已有薄弱考点，将最后 4 个名额替换为薄弱点抽查
     if (kpStats) {
@@ -291,7 +318,7 @@
         badge: '⏱️ 期末演练',
         badgeCls: 'blue',
         title: '做一套 45 分钟期末全真模拟考',
-        sub: '30 题覆盖全册 7 单元核心考点，检验冲刺成果',
+        sub: '30 题覆盖第 1～6 单元核心考点，检验冲刺成果',
         btnText: '去模考 →',
         action: `startSprintRun('mock')`
       });

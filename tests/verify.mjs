@@ -174,9 +174,19 @@ for (const uid of ['U5', 'U6', 'U7']) {
   }
 }
 
-// 8. 全册 45 个考点抽题与 SVG 渲染健全性检查
+// 8. 冲刺阶段 U1-U6 36 个考点抽题、40题拉通 & 30题模考不含U7 检查
 const allKps = MATH5A.SPRINT.getAllKps();
-assert.equal(allKps.length, 45);
+assert.equal(allKps.length, 36);
+assert.ok(allKps.every(k => k.unitId !== 'U7'), '拉通考点不应包含未学的第七单元');
+
+const checkupPaper = MATH5A.SPRINT.generateCheckupPaper({});
+assert.equal(checkupPaper.questions.length, 40, `拉通摸底应保持 40 题，当前 ${checkupPaper.questions.length}`);
+assert.ok(checkupPaper.questions.every(q => !String(q.kp || '').startsWith('U7-')), '拉通摸底不应包含 U7 题目');
+
+const mockPaper = MATH5A.SPRINT.generateMockExam({});
+assert.equal(mockPaper.questions.length, 30, `模拟考应保持 30 题，当前 ${mockPaper.questions.length}`);
+assert.ok(mockPaper.questions.every(q => !String(q.kp || '').startsWith('U7-')), '模拟考不应包含 U7 题目');
+
 for (const kp of allKps) {
   const u = MATH5A.UNITS[kp.unitId];
   for (const tid of u.kpTemplates[kp.id]) {
@@ -192,4 +202,4 @@ for (const kp of allKps) {
   }
 }
 
-console.log('✅ All P0/P1/P2 unit & generator assertions passed (45 KPs, 300 estimation trials, SVG integrity).');
+console.log('✅ All P0/P1/P2 unit & generator assertions passed (36 U1-U6 KPs, 40-Q checkup, 30-Q mock, 300 estimation trials, SVG integrity).');
